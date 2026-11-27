@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { FilePlus2, Clipboard, Settings2, CheckCircle2, Loader, MessageCircleQuestion, X, FolderOpen } from 'lucide-react'
 import { Modal } from './Modal'
+import { MailContext } from './MailContext'
+import type { GmailStatus } from '../../../shared/gmail'
 import type { OrganizerState, OrganizerOptions, OrganizerContext, RecordKind } from '../../../shared/organizer'
 import type { SubscriptionStatus } from '../../../shared/subscription'
 
@@ -14,7 +16,7 @@ const sourcesSettings = () => { sessionStorage.setItem('settings-section', 'sour
 
 export function OrganizerWorkspace({ id, open, setOpen, beforeStart, edited }: { id: string; open: boolean; setOpen: (v: boolean) => void; beforeStart: () => Promise<boolean>; edited: boolean }) {
   const [state, setState] = useState<OrganizerState>(), [model, setModel] = useState<SubscriptionStatus>(), [options, setOptions] = useState<OrganizerOptions>(), [context, setContext] = useState<OrganizerContext>({ notes: '', participants: '', links: '' })
-  const [working, setWorking] = useState(false), [error, setError] = useState(''), [mailQuery, setMailQuery] = useState(''), [answers, setAnswers] = useState<Record<string, string>>({})
+  const [working, setWorking] = useState(false), [error, setError] = useState(''), [gmail, setGmail] = useState<GmailStatus>(), [answers, setAnswers] = useState<Record<string, string>>({})
   useEffect(() => {
     let current = true
     void window.yogurt.organizer.get(id).then(s => { if (current) { setState(s); setOptions(s.options); setContext(s.context || { notes: '', participants: '', links: '' }) } }).catch(e => setError(String(e)))
@@ -22,6 +24,14 @@ export function OrganizerWorkspace({ id, open, setOpen, beforeStart, edited }: {
     return () => { current = false; stop() }
   }, [id])
   useEffect(() => { if (open) void window.yogurt.subscription.status().then(setModel).catch(() => {}) }, [open])
+  useEffect(() => {
+    if (!open) return
+    let current = true
+    const refresh = () => void window.yogurt.organizer.gmail.status().then(s => { if (current) setGmail(s) }).catch(() => { if (current) setGmail(undefined) })
+    refresh(); window.addEventListener('focus', refresh)
+    const timer = setInterval(refresh, 3000)
+    return () => { current = false; clearInterval(timer); window.removeEventListener('focus', refresh) }
+  }, [open])
   useEffect(() => { setAnswers({}) }, [state?.runId])
   const action = async (fn: () => Promise<unknown>) => { setWorking(true); setError(''); try { await fn() } catch (e) { setError(e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': Error: /, '') : String(e)) } finally { setWorking(false) } }
   const store = async () => { if (options) setState(await window.yogurt.organizer.configure(id, options, context)) }
@@ -46,8 +56,8 @@ export function OrganizerWorkspace({ id, open, setOpen, beforeStart, edited }: {
         <div className="organizer-form-grid organizer-clue-grid"><label>사람·발화자 단서 <span>(아는 만큼만)</span><textarea data-testid="organizer-participants" value={context.participants} onChange={e => setContext({ ...context, participants: e.target.value })} placeholder="예: 나는 안창현, 사회는 ○○, 발표자는 △△. 10분쯤 장비 이야기를 한 사람은… / 모르면 비워 두세요." rows={2} /></label>
         <label>참고 링크 <span>(한 줄에 하나)</span><textarea data-testid="organizer-links" value={context.links} onChange={e => setContext({ ...context, links: e.target.value })} placeholder="웹 자료·행사 페이지·공유 문서 링크. 로그인이 필요한 페이지는 파일이나 본문을 함께 넣으면 도움이 됩니다." rows={2} /></label></div>
         <div className="organizer-dropzone"><strong>파일을 여기에 놓거나 여러 개를 한꺼번에 첨부하세요</strong><p>회의·강의 자료, PDF, Word, TXT·MD·CSV·JSON, 이메일 EML, 카톡 내보내기, 스크린샷·사진. 파일당 20MB, 최대 12개.</p><div className="organizer-actions"><button className="workspace-button" disabled={working} onClick={() => void action(async () => setState(await window.yogurt.organizer.attach(id)))}><FilePlus2 size={14} />파일 첨부</button><button className="workspace-button" disabled={working} onClick={() => void action(async () => setState(await window.yogurt.organizer.pasteImage(id)))}><Clipboard size={14} />클립보드 이미지</button></div>{state?.evidence.filter(e => e.provider === 'attached' || e.provider === 'mail' && e.issueIds.length === 0).map(e => <div className="organizer-attachment" key={e.id}><span>{e.imagePath ? '이미지 · 시작 후 읽기' : '자료 읽음'} · {e.title}</span><button aria-label={`${e.title} 첨부 제외`} onClick={() => void action(async () => setState(await window.yogurt.organizer.remove(id, e.id)))}><X size={14} /></button></div>)}</div>
-        <details><summary>Gmail에서 관련 메일 가져오기</summary><p>먼저 <button className="organizer-link" onClick={() => void action(async () => { await store(); sourcesSettings() })}>설정 → 자료 연결</button>에서 이 컴퓨터의 Gmail을 연결하세요.</p><div className="organizer-mail-search"><input aria-label="관련 메일 검색어" value={mailQuery} onChange={e => setMailQuery(e.target.value)} placeholder="예: after:2026/11/01 미디어스쿨 워크숍" /><button className="workspace-button" disabled={working || !mailQuery.trim()} onClick={() => void action(async () => setState(await window.yogurt.organizer.mailSearch(id, mailQuery)))}>관련 메일 최대 3건 가져오기</button></div></details>
-        <fieldset className="organizer-scope"><legend>부족한 맥락을 찾을 곳</legend>{(['vault', 'mail', 'web'] as const).map(key => <label key={key}><input type="checkbox" checked={options[key]} onChange={e => setOptions({ ...options, [key]: e.target.checked })} />{key === 'vault' ? 'Obsidian·Achmage 볼트' : key === 'mail' ? '연결된 Gmail' : '공개 명칭 웹 검색'}</label>)}</fieldset>
+        <MailContext key={id} status={gmail} busy={working || busy} action={action} attach={async mail => setState(await window.yogurt.organizer.pasteMail(id, mail))} search={async query => setState(await window.yogurt.organizer.mailSearch(id, query))} settings={async () => { await store(); sourcesSettings() }}/>
+        <fieldset className="organizer-scope"><legend>부족한 맥락을 찾을 곳</legend>{(['vault', 'mail', 'web'] as const).map(key => <label key={key}><input type="checkbox" checked={options[key] && (key !== 'mail' || !!gmail?.connected)} disabled={working || key === 'mail' && !gmail?.connected} onChange={e => setOptions({ ...options, [key]: e.target.checked })} />{key === 'vault' ? 'Obsidian·Achmage 볼트' : key === 'mail' ? (gmail?.connected ? '연결된 Gmail 자동 검색' : 'Gmail 자동 검색 · 연결 안 됨') : '공개 명칭 웹 검색'}</label>)}</fieldset>
         {edited && <p>현재 편집한 정리본은 새 정리가 완성되면 교체됩니다. 원문·자료·이전 결과는 작업 폴더에 남깁니다.</p>}
         {error && <p role="alert" className="organizer-error">{error}</p>}
       </div>

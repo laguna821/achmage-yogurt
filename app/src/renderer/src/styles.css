@@ -957,3 +957,15 @@ html:not(.widget) button:focus-visible, html:not(.widget) input:focus-visible { 
 .organizer-ledger h4 { font-weight:600; margin:16px 0 8px; }
 .organizer-connection-actions { flex-wrap:wrap; justify-content:flex-start; gap:10px; }
 @media(max-width:650px) { .organizer-form-grid { grid-template-columns:1fr; } .organizer-toolbar,.organizer-mail-search { flex-direction:column; align-items:stretch; } .app-modal:has(.organizer-preflight) { width:calc(100vw - 24px); height:calc(100dvh - 32px); max-height:calc(100dvh - 32px); } .app-modal:has(.organizer-preflight) .modal-copy { padding:20px 56px 18px 20px; } .organizer-preflight { padding:20px; } .organizer-footer { padding:14px 20px; } .organizer-modal-close { top:17px; right:16px; } }
+
+/* Gmail: ordinary browser capture is usable without an OAuth app registration. */
+.gmail-settings-note,.gmail-advanced { padding:16px 20px; font-size:13px; line-height:1.7; color:var(--muted); border-top:1px solid var(--line); }
+.gmail-settings-note p,.gmail-advanced p { margin:0 0 10px; }
+.gmail-advanced summary { cursor:pointer; color:var(--ink); font-weight:550; }
+.gmail-advanced[open] summary { margin-bottom:12px; }
+.gmail-advanced .organizer-actions { margin-top:12px; flex-wrap:wrap; }
+.mail-context > p { margin:14px 0 10px; }
+.mail-context > .organizer-form-grid { margin:14px 0; }
+.mail-context summary span,.mail-consent { font-weight:400; color:var(--muted); font-size:12px; }
+.mail-search-connected { margin-top:18px; padding-top:12px; border-top:1px solid var(--line); }
+.organizer-scope label:has(input:disabled) { color:var(--muted); }

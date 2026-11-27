@@ -78,14 +78,15 @@ export class Organizer {
   }
   attach(id: string, materials: Evidence[]) {
     if (this.busy.has(id)) throw new Error('정리 중에는 자료를 바꿀 수 없습니다.')
-    const s = this.get(id), attached = s.evidence.filter(e => e.provider === 'attached')
+    const isAttachment = (e: Evidence) => e.provider === 'attached' || e.provider === 'mail' && e.issueIds.length === 0
+    const s = this.get(id), attached = s.evidence.filter(isAttachment)
     for (const e of materials) if (!attached.some(x => x.revision === e.revision)) {
-      const id = `A${Date.now().toString(36)}${attached.length}`
+      const id = `A${randomUUID()}`
       if (e.imagePath) { const dir = join(this.dir(s.meetingId), 'materials'); mkdirSync(dir, { recursive: true, mode: 0o700 }); const path = join(dir, `${id}${requireExt(e.imagePath)}`); copyFileSync(e.imagePath, path); attached.push({ ...e, id, imagePath: path }) }
       else attached.push({ ...e, id })
     }
     if (attached.length > 12) throw new Error('자료는 12개까지 첨부할 수 있습니다.')
-    s.evidence = [...attached, ...s.evidence.filter(e => e.provider !== 'attached' && !materials.some(m => m.provider === e.provider && m.locator === e.locator))]; this.save(s); return s
+    s.evidence = [...attached, ...s.evidence.filter(e => !isAttachment(e))]; this.save(s); return s
   }
   removeAttachment(id: string, evidenceId: string) { const s = this.get(id); if (this.busy.has(id)) return s; s.evidence = s.evidence.filter(e => e.id !== evidenceId || (e.provider !== 'attached' && !(e.provider === 'mail' && e.issueIds.length === 0))); this.save(s); return s }
   answer(id: string, answers: Record<string, string>, defaults = false) {
