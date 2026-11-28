@@ -1,10 +1,6 @@
 export type GmailStatus = {
-  method?: 'browser' | 'oauth'
-  checking?: boolean
-  browserLoginOpen?: boolean
-  browserAvailable?: boolean
-  browserName?: string
-  oauth?: GmailStatus
+  method?: 'oauth'
+  clientSource?: 'publisher' | 'personal'
   configured: boolean
   connected: boolean
   connecting: boolean

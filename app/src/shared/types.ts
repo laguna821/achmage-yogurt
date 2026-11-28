@@ -56,7 +56,7 @@ export type YogurtApi = {
     mailSearch(id: string, query: string): Promise<import('./organizer').OrganizerState>
     pasteMail(id: string, mail: import('./gmail').SelectedMail): Promise<import('./organizer').OrganizerState>
     onChange(cb: (state: import('./organizer').OrganizerState) => void): () => void
-    gmail: {connectBrowser(): Promise<import('./gmail').GmailStatus>; verifyBrowser(): Promise<import('./gmail').GmailStatus>; chooseBrowser(): Promise<import('./gmail').GmailStatus>; status(): Promise<import('./gmail').GmailStatus>; importClient(): Promise<import('./gmail').GmailStatus>; connect(): Promise<import('./gmail').GmailStatus>; disconnect(): Promise<import('./gmail').GmailStatus>; guide(): Promise<void>; openBrowser(): Promise<void>; manageAccess(): Promise<void>}
+    gmail: {status(): Promise<import('./gmail').GmailStatus>; importClient(): Promise<import('./gmail').GmailStatus>; connect(): Promise<import('./gmail').GmailStatus>; disconnect(): Promise<import('./gmail').GmailStatus>; guide(): Promise<void>; openBrowser(): Promise<void>; manageAccess(): Promise<void>}
   }
   subscription: {
     connect(): Promise<import('./subscription').SubscriptionCheck>
@@ -291,7 +291,7 @@ export type YogurtApi = {
   }
   settings: {
     /** myName: what the person is called in meetings (their Mac's full name, macName, when they never changed it) */
-    get(): Promise<{ closeBehavior: 'quit' | 'background'; theme: Theme; openAtLogin: boolean; showInMenuBar: boolean; appVisibility: AppVisibility; /** the language picked; '' follows the Mac */ language: string; /** the language in use */ locale: string; /** the Mac's language, among Yogurt's */ systemLocale: string; myName: string; macName: string; /** a recording stops by itself when its call ends (off: ask first) */ stopWhenCallEnds: boolean; recordingReminder: boolean; keepRecordings: boolean; /** personal jargon, spelled as typed */ jargon: string[]; /** the language people speak in meetings */ spoken: import('./spoken').Spoken; /** default summary language; '' follows the meeting */ summaryLanguage: string }>
+    get(): Promise<{ diagrams: import('./diagrams').DiagramOptions; closeBehavior: 'quit' | 'background'; theme: Theme; openAtLogin: boolean; showInMenuBar: boolean; appVisibility: AppVisibility; /** the language picked; '' follows the Mac */ language: string; /** the language in use */ locale: string; /** the Mac's language, among Yogurt's */ systemLocale: string; myName: string; macName: string; /** a recording stops by itself when its call ends (off: ask first) */ stopWhenCallEnds: boolean; recordingReminder: boolean; keepRecordings: boolean; /** personal jargon, spelled as typed */ jargon: string[]; /** the language people speak in meetings */ spoken: import('./spoken').Spoken; /** default summary language; '' follows the meeting */ summaryLanguage: string }>
     /** blank goes back to the Mac's full name */
     setName(name: string): Promise<void>
     setTheme(v: Theme): Promise<void>
@@ -307,6 +307,7 @@ export type YogurtApi = {
     setJargon(terms: string[]): Promise<string[]>
     /** the interface language ('' follows the Mac); gives back the one now in use */
     setLanguage(id: string): Promise<string>
+    setDiagrams(value: import('./diagrams').DiagramOptions): Promise<import('./diagrams').DiagramOptions>
     setSummaryLanguage(id: string): Promise<void>
     /** every window hears the language change, wherever it was picked */
     onLanguage(cb: (locale: string) => void): () => void

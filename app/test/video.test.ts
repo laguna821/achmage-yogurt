@@ -53,7 +53,7 @@ describe('persisted video pipeline', () => {
     const m = store.createMeeting({ title: meta.title, startedAt: 1, endedAt: 2, state: 'stopped', eventId: null, app: null, attendees: [] }), dir = join(root, 'meetings', m.id)
     mkdirSync(join(dir, 'original'), { recursive: true }); writeFileSync(join(dir, 'import-source.json'), JSON.stringify({ url: meta.url, start: 90, end: 120, transcriptSource: 'local-asr' })); writeFileSync(join(dir, 'original/youtube.info.json'), JSON.stringify({ title: meta.title, duration: 600, channel: '채널', upload_date: '20261124' }))
     store.addSegments([{ meetingId: m.id, startMs: 0, endMs: 10000, text: turns[0].text, track: 'them', speaker: null }])
-    const changed = vi.fn(), workspace = new VideoWorkspace({ root, store, changed, modelKey: () => 'configured-model-xhigh' })
+    const changed = vi.fn(), workspace = new VideoWorkspace({ root, store, changed, diagramDefaults: () => ({mode:'off',placement:'after'}), modelKey: () => 'configured-model-xhigh' })
     const llm: Llm = { contextSize: 200000, count: async () => [100], chat: vi.fn(async () => JSON.stringify({ ...raw(), topics: [{ ...raw().topics[0], paragraphs: [{ text: '상관관계가 인과관계를 뜻하지는 않습니다.', refs: ['T1'] }], frameIds: [] }] })) }
     return { root, store, m, dir, workspace, changed, llm }
   }
@@ -62,7 +62,7 @@ describe('persisted video pipeline', () => {
     const md = await f.workspace.run(f.m.id, f.llm, new AbortController().signal)
     expect(md).not.toContain('t=90s'); expect(f.llm.chat).toHaveBeenCalledTimes(3); expect(f.store.notes(f.m.id).enhanced).toBe('사용자가 편집한 원문')
     await f.workspace.run(f.m.id, f.llm, new AbortController().signal); expect(f.llm.chat).toHaveBeenCalledTimes(3)
-    const reopened = new VideoWorkspace({ root: f.root, store: f.store, changed: () => {}, modelKey: () => 'configured-model-xhigh' })
+    const reopened = new VideoWorkspace({ root: f.root, store: f.store, changed: () => {}, diagramDefaults: () => ({mode:'off',placement:'after'}), modelKey: () => 'configured-model-xhigh' })
     expect(reopened.get(f.m.id)?.metadata.uploadDate).toBe('2026-11-24'); expect(reopened.get(f.m.id)?.phase).toBe('ready')
   })
   it('keeps usable transcript notes when visual download fails', async () => {
@@ -78,6 +78,18 @@ describe('persisted video pipeline', () => {
     const md = await f.workspace.run(f.m.id, f.llm, new AbortController().signal)
     expect(md).toContain('화면만의 질문'); expect(f.workspace.asset(f.m.id, frames[0].file)).toBeTruthy(); expect(f.workspace.asset(f.m.id, '../input.jpg')).toBeUndefined()
     writeFileSync(f.workspace.asset(f.m.id, frames[0].file)!, 'tampered'); expect(f.workspace.asset(f.m.id, frames[0].file)).toBeUndefined()
+  })
+  it('supplements every video topic, preserves evidence refs, and caches the complete diagram pass', async()=>{
+    const f=fixture(); f.workspace.configure(f.m.id,{visuals:false,diagrams:{mode:'sections',placement:'before'}})
+    const original=f.llm.chat
+    f.llm.chat=vi.fn(async(p,t,o)=>p.includes('SECTIONS:')?JSON.stringify({diagrams:[{id:'topic-0-1',code:'flowchart LR\n%% @caption: 논의 구조\n%% @alt: 원문에서 확인된 개념과 미확정 상태\nA["상관관계"] --- B["인과 입증 아님"]'}]}):original(p,t,o))
+    const md=await f.workspace.run(f.m.id,f.llm,new AbortController().signal)
+    const topic=f.workspace.get(f.m.id)!.document!.topics[0]
+    expect(topic.paragraphs[0].text).toContain('```mermaid');expect(topic.paragraphs[0].refs).toEqual(['T1'])
+    expect(topic.paragraphs[1]).toEqual({text:'상관관계가 인과관계를 뜻하지는 않습니다.',refs:['T1']})
+    expect(md.indexOf('```mermaid')).toBeLessThan(md.lastIndexOf('상관관계가 인과관계를 뜻하지는 않습니다.'))
+    expect(f.llm.chat).toHaveBeenCalledTimes(4)
+    await f.workspace.run(f.m.id,f.llm,new AbortController().signal);expect(f.llm.chat).toHaveBeenCalledTimes(4)
   })
   it('refuses incomplete final topic coverage and preserves the prior document',async()=>{
     const f=fixture();f.workspace.configure(f.m.id,{visuals:false});f.store.setNotes(f.m.id,{enhanced:'기존 편집',edited:true})

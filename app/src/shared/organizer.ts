@@ -1,6 +1,6 @@
 export type RecordKind = 'auto' | 'meeting' | 'lecture' | 'colloquium' | 'seminar' | 'conversation' | 'other' | 'own-lecture' | 'interview'
 export type RecordProfile = 'record' | 'minutes'
-export type OrganizerOptions = { kind: RecordKind; profile: RecordProfile; vault: boolean; mail: boolean; web: boolean }
+export type OrganizerOptions = { diagrams?: import('./diagrams').DiagramOptions; kind: RecordKind; profile: RecordProfile; vault: boolean; mail: boolean; web: boolean }
 export const defaultOrganizerOptions: OrganizerOptions = { kind: 'auto', profile: 'record', vault: true, mail: true, web: true }
 export type EvidenceProvider = 'transcript' | 'attached' | 'vault' | 'mail' | 'web' | 'user'
 export type Evidence = { id: string; provider: EvidenceProvider; title: string; locator: string; text: string; revision?: string; issueIds: string[]; imagePath?: string }

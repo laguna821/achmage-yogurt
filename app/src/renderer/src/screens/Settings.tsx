@@ -1,3 +1,4 @@
+import { DiagramSettings } from '../components/DiagramOptionsFields'
 import { SpeechSettings } from '../components/SpeechSettings'
 import { AppearanceSettings } from '../components/AppearanceSettings'
 import { LoadingContent } from '../components/LoadingContent'
@@ -78,7 +79,8 @@ export function Settings({ revision = 0, focus }: { revision?: number; focus?: s
       <div className="settings-scroll" ref={scroll}>
         <div className="settings-content">
           <h1 data-testid="settings-heading" className="settings-heading">{t('Settings')}</h1>
-          {<><nav className="settings-section-tabs" aria-label="설정 종류">{[['general','기본 설정'],['ai','AI 구독·모델'],['sources','자료 연결'],['speech','음성 전사'],['appearance','스킨·모양']].filter(([key])=>!window.yogurt.fake || key==='general' || key==='appearance').map(([key,label]) => <button key={key} data-testid={`settings-section-${key}`} aria-pressed={section === key} onClick={() => { setSection(key); sessionStorage.setItem('settings-section',key) }}>{label}</button>)}</nav>{section === 'ai' && <SubscriptionSettings />}{section === 'sources' && <SourceConnectionSettings />}</>}
+          {<><nav className="settings-section-tabs" aria-label="설정 종류">{[['general','기본 설정'],['ai','AI 구독·모델'],['sources','자료 연결'],['organizing','정리·도표'],['speech','음성 전사'],['appearance','스킨·모양']].filter(([key])=>!window.yogurt.fake || key==='general' || key==='appearance').map(([key,label]) => <button key={key} data-testid={`settings-section-${key}`} aria-pressed={section === key} onClick={() => { setSection(key); sessionStorage.setItem('settings-section',key) }}>{label}</button>)}</nav>{section === 'ai' && <SubscriptionSettings />}{section === 'sources' && <SourceConnectionSettings />}</>}
+          {section === 'organizing' && <DiagramSettings />}
           {section === 'speech' && <SpeechSettings />}
           {section === 'appearance' && <AppearanceSettings />}
           <div hidden={section !== 'general'}>

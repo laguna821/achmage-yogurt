@@ -1,3 +1,5 @@
+import { diagramOptions, diagramInstruction, type DiagramOptions } from '../../shared/diagrams'
+import { finishRecordDiagrams } from '../notes/sectionDiagrams'
 import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, copyFileSync } from 'node:fs'
 import { join, extname } from 'node:path'
 const requireExt = (path: string) => ['.png','.jpg','.jpeg','.webp','.gif'].includes(extname(path).toLowerCase()) ? extname(path).toLowerCase() : '.png'
@@ -52,7 +54,7 @@ export class Organizer {
   private busy = new Set<string>()
   private runtime: TranscriptRuntime
   get running() { return this.busy.size > 0 }
-  constructor(private root: string, skillDir: string, private changed: (s: OrganizerState) => void, private gmail?: MailReader) { this.runtime = new TranscriptRuntime(skillDir) }
+  constructor(private root: string, skillDir: string, private changed: (s: OrganizerState) => void, private gmail?: MailReader, private diagramDefaults: () => DiagramOptions = () => diagramOptions()) { this.runtime = new TranscriptRuntime(skillDir) }
   private dir(id: string) { if (!/^[a-zA-Z0-9_-]{1,100}$/.test(id)) throw new Error('잘못된 기록입니다.'); return join(this.root, id) }
   get(id: string): OrganizerState {
     if (!this.states.has(id)) {
@@ -64,7 +66,9 @@ export class Organizer {
       for (const e of state.evidence) if (e.id === 'C1') e.provider = 'user'
       this.states.set(id, state)
     }
-    return structuredClone(this.states.get(id)!)
+    const result = structuredClone(this.states.get(id)!)
+    result.options.diagrams = diagramOptions(result.options.diagrams || this.diagramDefaults())
+    return result
   }
   private save(state: OrganizerState) {
     state.revision++; this.states.set(state.meetingId, structuredClone(state))
@@ -74,7 +78,7 @@ export class Organizer {
   configure(id: string, options: OrganizerOptions, context?: OrganizerContext) {
     if (this.busy.has(id)) throw new Error('정리 중에는 설정을 바꿀 수 없습니다.')
     if (!KINDS.has(options.kind) || !['record', 'minutes'].includes(options.profile)) throw new Error('정리 유형을 확인하세요.')
-    const s = this.get(id); s.options = { kind: options.kind, profile: options.profile, vault: !!options.vault, mail: !!options.mail, web: !!options.web }; if (context) s.context = { notes: string(context.notes, 30000), participants: string(context.participants, 6000), links: string(context.links, 6000) }; s.connectors = connectorOverview(this.gmail?.status().connected); this.save(s); return s
+    const s = this.get(id); s.options = { diagrams: diagramOptions(options.diagrams || this.diagramDefaults()), kind: options.kind, profile: options.profile, vault: !!options.vault, mail: !!options.mail, web: !!options.web }; if (context) s.context = { notes: string(context.notes, 30000), participants: string(context.participants, 6000), links: string(context.links, 6000) }; s.connectors = connectorOverview(this.gmail?.status().connected); this.save(s); return s
   }
   attach(id: string, materials: Evidence[]) {
     if (this.busy.has(id)) throw new Error('정리 중에는 자료를 바꿀 수 없습니다.')
@@ -162,15 +166,16 @@ export class Organizer {
       const ledger = () => `# 확인 대장\n\n${JSON.stringify({ kind: s.kind, profile: s.options.profile, issues: s.issues, speakers: s.speakers, corrections: s.findings, questions: s.questions, connectors: s.connectors, checks: s.checks, sources: s.evidence.map(({ text, ...meta }) => meta) }, null, 2)}`
       writeFileSync(join(work, 'ledger.md'), ledger())
       const packet = JSON.stringify({ sessionKind: s.kind, outputProfile: s.options.profile, findings: s.findings, speakers: s.speakers, questions: s.questions, userAnswers: answers, sources: s.evidence.map(e => ({ id: e.id, title: e.title, locator: e.locator, revision: e.revision })), sourceReceipts: JSON.parse(receipts(s.evidence)), checkedConnections: s.connectors, preparedOriginalPreserved: true })
-      const enriched: PromptInput = { ...input, transcript: named, recordEvidence: packet, sessionKind: s.kind, outputProfile: s.options.profile }
+      const enriched: PromptInput = { ...input, diagrams: s.options.diagrams, transcript: named, recordEvidence: packet, sessionKind: s.kind, outputProfile: s.options.profile }
       stage('drafting', '확인한 근거를 반영해 논의와 설명을 빠짐없이 정리하고 있습니다.')
       let md = await writeTranscriptRecord(enriched, llm, () => {}, step => { if (step === 'checking') stage('checking', '문서 전체를 최종 편집하며 원문·근거와 숫자를 함께 검수하고 있습니다.') })
       let checked = await this.runtime.check(work, md, s.options.profile, s.evidence, signal)
       if (!checked.ok || /한 줄 사슬 도식|도식의 대부분이 한 유형/.test(checked.lint)) {
         stage('checking', '검사에서 지적한 문서·도식 문제를 고치고 있습니다.')
-        md = cleanRecord(await completeRecordPass(`${DATA}\nFix this COMPLETE record according to the validator. Retain all substantive content and ending. Replace a meaningless one-chain diagram with a source-supported distinction/branch or remove it if prose suffices. Output entire Markdown only, first heading identical. Do not invent facts.\nSOURCE:${JSON.stringify(enriched)}\nRECORD:${JSON.stringify(md)}\nVALIDATION:${checked.lint}`, llm, () => {}), md.split('\n')[0].slice(3))
+        md = cleanRecord(await completeRecordPass(`${DATA}\n${diagramInstruction(s.options.diagrams)}\nFix this COMPLETE record according to the validator. Retain all substantive content and ending. Replace a meaningless one-chain diagram with a source-supported distinction/branch without inventing relationships. Follow DIAGRAM POLICY. Output entire Markdown only, first heading identical. Do not invent facts.\nSOURCE:${JSON.stringify(enriched)}\nRECORD:${JSON.stringify(md)}\nVALIDATION:${checked.lint}`, llm, () => {}), md.split('\n')[0].slice(3))
         checked = await this.runtime.check(work, md, s.options.profile, s.evidence, signal)
       }
+      md = await finishRecordDiagrams(md, s.options.diagrams, prompt => completeRecordPass(prompt, llm, () => {}))
       if (!checked.ok) throw new Error('정리본의 형식 검사에 남은 오류가 있습니다. 이전 문서를 보존했습니다.')
       s.checks.push(checked.lint.slice(0, 5000), '숫자 자동 점검은 대조 후보입니다. 사실 정확도의 자동 보장이 아닙니다.', '도식 표시 결과는 문서를 열 때 확인합니다.')
       writeFileSync(join(work, 'ledger.md'), ledger()); writeFileSync(join(work, 'record.md'), md)

@@ -1,3 +1,4 @@
+import { diagramOptions } from '../shared/diagrams'
 import { createActivity } from './activity'
 import { hookPlaud } from './plaud'
 import { migrateLegacyProfile } from './profileMigration'
@@ -657,6 +658,7 @@ app.whenReady().then(async () => {
     changed: () => { win?.webContents.send('meetings:changed'); void indexer.schedule() },
   })
   videoHost = createVideoHost({sources:videoSources,root:userDataDir(),store,queue,model,propose:versions.propose,
+    diagramDefaults: () => diagramOptions(loadSettings(settingsFile).diagrams),
     modelKey:()=>`${subscriptionModel(loadSettings(settingsFile).aiModel)} · ${reasoningEffort(loadSettings(settingsFile).aiReasoningEffort)}`,
     changed:state=>{activity.video(state);win?.webContents.send('video:changed',state)},
     notesChanged:id=>{win?.webContents.send('notes:changed',notes.view(id));win?.webContents.send('meetings:changed');void indexer.schedule()},

@@ -57,6 +57,7 @@ export function transcriptText(segments: Segment[]): string {
 }
 
 export type PromptInput = {
+  diagrams?: import('../../shared/diagrams').DiagramOptions
   recordEvidence?: string; sessionKind?: import('../../shared/organizer').RecordKind; outputProfile?: import('../../shared/organizer').RecordProfile
   title: string; attendees: Person[]; mine: string; transcript: string; language: string
   summaryLanguage?: string

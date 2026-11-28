@@ -20,7 +20,7 @@ export async function writeVideoZip(path: string, name: string, md: string, asse
   for (const asset of assets) zip.addBuffer(readFileSync(asset.path), 'assets/' + asset.file)
   zip.end(); await done
 }
-export function createVideoHost(p: { sources?: ConstructorParameters<typeof VideoWorkspace>[0]['sources']; root: string; store: Store; queue: Queue; model: NotesModel; modelKey: () => string; context?: ConstructorParameters<typeof VideoWorkspace>[0]['context']; propose: (id: string, md: string) => void; changed: (s: VideoState) => void; notesChanged: (id: string) => void; busy?: (id: string) => boolean }) {
+export function createVideoHost(p: { diagramDefaults?: ConstructorParameters<typeof VideoWorkspace>[0]['diagramDefaults']; sources?: ConstructorParameters<typeof VideoWorkspace>[0]['sources']; root: string; store: Store; queue: Queue; model: NotesModel; modelKey: () => string; context?: ConstructorParameters<typeof VideoWorkspace>[0]['context']; propose: (id: string, md: string) => void; changed: (s: VideoState) => void; notesChanged: (id: string) => void; busy?: (id: string) => boolean }) {
   const workspace = new VideoWorkspace(p), pending = new Map<string, AbortController>()
   const check = (id: unknown): string => { if (typeof id !== 'string') throw new Error('기록을 확인하세요.'); workspace.dir(id); return id }
   const commit = (id: string, md: string, expected?: string | null) => {

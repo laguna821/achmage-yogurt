@@ -30,11 +30,11 @@ describe('context-first organizer', () => {
     app.attach('meeting',[{id:'fixture',provider:'attached',title:'원자료',locator:'fixture.txt',text:'독립 자료의 마지막 문장도 검수에 도달한다.',issueIds:[]}])
     let calls=0
     const replies=[{kind:'conversation',seedQuery:'일정',glossary:[],roster:[],issues:[issue]}, {findings:[{issueId:'I1',original:'다음 주',value:'미정',confidence:'unresolved',sourceIds:[],basis:'합의되지 않음'}],speakers:[{label:'me',name:'김 교수',confidence:'confirmed',sourceIds:[],scope:'전체',basis:'추정'}],questions:[]}, md,md,{questions:[{issueId:'I1',question:'날짜를 확정했나요?',options:['미정 유지','날짜 지정'],defaultAnswer:'미정 유지',basis:'발언에서 확정하지 않음'}],notes:[]}]
-    const llm:Llm={contextSize:900000,count:async xs=>xs.map(x=>x.length),chat:async(p,t)=>{expect(p).toContain('날짜는 아직 미정입니다.');expect(p).toContain('독립 자료의 마지막 문장도 검수에 도달한다.');const r=replies[calls++];const text=typeof r==='string'?r:JSON.stringify(r);t(text);return text}}
+    const llm:Llm={contextSize:900000,count:async xs=>xs.map(x=>x.length),chat:async(p,t)=>{if(p.includes('SECTIONS:'))return JSON.stringify({diagrams:[{id:'S1',code:'flowchart LR\n%% @caption: 논의 구조\n%% @alt: 원문에서 확인된 개념과 미확정 상태\nA["다음 주 만남"] ---|확정 여부| B["날짜 미정"]'}]});expect(p).toContain('날짜는 아직 미정입니다.');expect(p).toContain('독립 자료의 마지막 문장도 검수에 도달한다.');const r=replies[calls++];const text=typeof r==='string'?r:JSON.stringify(r);t(text);return text}}
     const streamed:string[]=[]
     const output=await app.run('meeting',source,llm,s=>streamed.push(s),Date.now())
     expect(streamed).toEqual([])
-    expect(output).toBe(md);app.complete('meeting',output)
+    expect(output).toContain(md);expect(output).toContain('```mermaid');app.complete('meeting',output)
     const state=app.get('meeting');expect(state.phase).toBe('questions');expect(state.speakers[0].confidence).toBe('unresolved')
     const work=join(dir,'meeting',state.runId!,'_work');expect(readFileSync(join(work,'turns.txt'),'utf8')).toContain('날짜는 아직 미정')
     expect(readFileSync(join(work,'speaker-map.json'),'utf8')).not.toContain('김 교수')
@@ -48,7 +48,7 @@ describe('context-first organizer', () => {
     const revised = new Organizer(dir,resolve('resources/achmage-transcript'),()=>{})
     const answeredReplies=[replies[0],{findings:[],speakers:[],questions:[]},md,md,{questions:[],notes:[]}]
     let next=0
-    const answered:Llm={...llm,chat:async(p,t)=>{expect(p).toContain('1월 12일이다.');const r=answeredReplies[next++];const text=typeof r==='string'?r:JSON.stringify(r);t(text);return text}}
+    const answered:Llm={...llm,chat:async(p,t)=>{if(p.includes('SECTIONS:'))return JSON.stringify({diagrams:[{id:'S1',code:'flowchart LR\n%% @caption: 논의 구조\n%% @alt: 원문에서 확인된 개념과 미확정 상태\nA["다음 주 만남"] ---|확정 여부| B["날짜 미정"]'}]});expect(p).toContain('1월 12일이다.');const r=answeredReplies[next++];const text=typeof r==='string'?r:JSON.stringify(r);t(text);return text}}
     revised.complete('meeting',await revised.run('meeting',source,answered,()=>{},Date.now()))
     expect(revised.get('meeting').questions).toHaveLength(0)
     expect(revised.get('meeting').evidence.find(e=>e.id==='U1')?.text).toContain('1월 12일이다.')

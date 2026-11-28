@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, symlinkSync, existsSync } from 'node:fs'
 import { tmpdir, homedir } from 'node:os'
 import { join } from 'node:path'
 
-test('Gmail connection settings and direct search work without OAuth JSON; optional attachments persist without AI', async () => {
+test('Gmail uses system browser dispatch and honest registration status; direct search and attachment persistence', async () => {
   const profile=mkdtempSync(join(tmpdir(),'yogurt-gmail-ui-')),file=join(profile,'meeting.txt')
   const models=join(homedir(),'.config/Achmage Yogurt/models');if(existsSync(models))symlinkSync(models,join(profile,'models'))
   writeFileSync(file,'회의 날짜는 메일로 확인하기로 했습니다.')
@@ -12,7 +12,9 @@ test('Gmail connection settings and direct search work without OAuth JSON; optio
   let app=await launch()
   const prepare=async()=>{
     const page=await app.firstWindow()
-    await app.evaluate(({ipcMain,BrowserWindow})=>{
+    await app.evaluate(({ipcMain,BrowserWindow,shell})=>{
+      ;(globalThis as any).__externalURLs=[]
+      shell.openExternal=async url=>{(globalThis as any).__externalURLs.push(url)}
       ipcMain.removeHandler('setup:state');ipcMain.handle('setup:state',()=>({phase:'ready'}))
       ;(globalThis as any).__gmailAIStarts=0
       ipcMain.removeHandler('organizer:start');ipcMain.handle('organizer:start',()=>{(globalThis as any).__gmailAIStarts++;throw Error('AI must not run')})
@@ -25,19 +27,35 @@ test('Gmail connection settings and direct search work without OAuth JSON; optio
     const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message))
     await page.getByTestId('settings-open').click();await page.getByTestId('settings-section-sources').click()
     await expect(page.getByTestId('gmail-connection-state')).toHaveText('Gmail 연결 안 됨')
-    await expect(page.getByTestId('gmail-browser-connect')).toBeEnabled()
+    await expect(page.getByTestId('gmail-registration-missing')).toBeVisible()
+    await expect(page.getByTestId('gmail-connect')).toBeDisabled()
+    await page.getByTestId('gmail-open-browser').click()
+    expect(await app.evaluate(()=>(globalThis as any).__externalURLs)).toEqual(['https://mail.google.com/'])
+    expect(await page.evaluate(()=>Object.keys(window.yogurt.organizer.gmail))).not.toContain('connectBrowser')
     await expect(page.getByTestId('gmail-import-client')).not.toBeVisible()
     await page.getByTestId('gmail-advanced').locator('summary').click()
     await expect(page.getByTestId('gmail-connect')).toBeDisabled()
-    await expect(page.getByTestId('gmail-advanced')).toContainText('기본 연결에는 OAuth JSON이 필요하지 않습니다')
+    await expect(page.getByTestId('gmail-advanced')).toContainText('직접 등록한 Google Desktop OAuth 앱')
     await page.getByTestId('gmail-advanced').locator('summary').click()
     await page.screenshot({path:test.info().outputPath('gmail-settings.png')})
+    await page.getByTestId('settings-section-organizing').click()
+    await expect(page.getByLabel('도표 사용')).toHaveValue('sections')
+    await page.screenshot({path:test.info().outputPath('diagram-settings.png')})
+    await page.getByLabel('도표 위치').selectOption('before')
+    await expect(page.getByRole('status')).toContainText('기본 설정을 저장했습니다.')
     await page.evaluate(()=>window.yogurt.nav.go('/meetings'))
+    await page.getByTestId('import-link').click()
+    await expect(page.getByLabel('도표 위치')).toHaveValue('before')
+    await page.getByLabel('도표 사용').selectOption('off')
+    await expect(page.getByLabel('도표 위치')).toBeDisabled()
+    await page.getByRole('button',{name:'닫기',exact:true}).click()
     const job=await page.evaluate(path=>window.yogurt.imports.start({paths:[path],title:'메일 맥락 테스트'}),file)
     await expect.poll(()=>page.evaluate(id=>window.yogurt.imports.list().then(j=>j.find(x=>x.id===id)?.stage),job.id)).toBe('done')
     const id=await page.evaluate(id=>window.yogurt.imports.list().then(j=>j.find(x=>x.id===id)!.meetingId!),job.id)
     await page.evaluate(id=>{sessionStorage.setItem('organizer-prepare:'+id,'1');window.yogurt.nav.go('/note/'+id)},id)
     await expect(page.getByTestId('organizer-preflight')).toBeVisible()
+    await expect(page.getByLabel('도표 위치')).toHaveValue('before')
+    await page.getByLabel('도표 사용').selectOption('auto')
     await expect(page.getByRole('checkbox',{name:'Gmail 자동 검색 · 연결 안 됨'})).toBeDisabled()
     await expect(page.getByRole('checkbox',{name:'Gmail 자동 검색 · 연결 안 됨'})).not.toBeChecked()
     await page.getByTestId('mail-context').locator(':scope > summary').click()
@@ -60,6 +78,7 @@ test('Gmail connection settings and direct search work without OAuth JSON; optio
     expect(await app.evaluate(()=>(globalThis as any).__gmailAIStarts)).toBe(0)
     await app.close();app=await launch();page=await prepare()
     expect((await page.evaluate(id=>window.yogurt.organizer.get(id),id)).evidence).toEqual(saved.evidence)
+    expect((await page.evaluate(id=>window.yogurt.organizer.get(id),id)).options.diagrams).toEqual({mode:'auto',placement:'before'})
     await page.evaluate(id=>{sessionStorage.setItem('organizer-prepare:'+id,'1');window.yogurt.nav.go('/note/'+id)},id)
     await page.getByTestId('mail-context').locator(':scope > summary').click();await page.getByTestId('mail-manual').locator('summary').click();await page.getByTestId('mail-text').scrollIntoViewIfNeeded()
     await page.screenshot({path:test.info().outputPath('gmail-mail-context.png')})
@@ -67,7 +86,7 @@ test('Gmail connection settings and direct search work without OAuth JSON; optio
     await expect(page.getByText('자료 읽음 · 회의 일정 안내')).toHaveCount(0)
     expect((await page.evaluate(id=>window.yogurt.organizer.get(id),id)).evidence).toEqual([])
     await app.evaluate(({ipcMain})=>{
-      ipcMain.removeHandler('gmail:status');ipcMain.handle('gmail:status',()=>({method:'browser',configured:true,connected:true,connecting:false,storageAvailable:true,needsLogin:false,account:'fixture@example.com',message:'Fixture connected'}))
+      ipcMain.removeHandler('gmail:status');ipcMain.handle('gmail:status',()=>({method:'oauth',configured:true,connected:true,connecting:false,storageAvailable:true,needsLogin:false,account:'fixture@example.com',message:'Fixture connected'}))
       ipcMain.removeHandler('organizer:mail-search');ipcMain.handle('organizer:mail-search',(_event,id,query)=>{
         ;(globalThis as any).__gmailSearchQuery=query
         return {meetingId:id,revision:1,options:{kind:'auto',profile:'detailed',vault:false,mail:true,web:false},context:{notes:'',participants:'',links:''},phase:'idle',message:'자료 읽음 · 검색으로 가져온 회의 안내',evidence:[{id:'Mfixture',provider:'mail',title:'검색으로 가져온 회의 안내',text:'12월 회의 자료',locator:'https://mail.google.com/mail/u/0/#all/abcdef123456',revision:'fixture',issueIds:[]}],issues:[],findings:[],speakers:[],questions:[],connectors:[],checks:[]}

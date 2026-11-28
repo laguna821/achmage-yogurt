@@ -1,3 +1,5 @@
+import { diagramInstruction } from '../../shared/diagrams'
+import { finishRecordDiagrams } from './sectionDiagrams'
 import type { Llm, PromptInput } from './enhance'
 import { FINAL_STYLE } from './finalStyle'
 import { OutputLimitError } from '../outputLimit'
@@ -20,7 +22,7 @@ const RULES = `Achmage Transcript: write a faithful, detailed record, not a shor
 - Default output is a personal detailed record, not approved official minutes. Write in the requested language, headings included. For Korean use written ~다 prose. Preserve technical terms in their original language.
 - Start at ##, with ## 개요 for Korean (Overview translated for other languages). Give a brief orientation, then specific topical sections in the session's logical order. Prose paragraphs carry most of the content. Use - bullets for parallel items, GFM tables for real comparisons/schedules/tasks, and headings ## through ####. No YAML, H1, blockquotes, HTML or closing sales pitch. For personal records allow numbered procedures and source-supported action checklists; formal minutes retain their existing format.
 - Include decision and follow-up registers only when supported. State exact conditions and distinguish accepted decisions, proposals, deferred matters and unanswered questions. Use 미정 for an unspecified owner/date, never infer responsibility from who spoke. Keep unresolved questions from the session separate from transcription uncertainties.
-- When the source actually explains a process, distinction, timeline or exchange, place a useful Mermaid diagram after the paragraph that explains it. Do not invent nodes, causal arrows or numeric coordinates. Use stable flowchart LR, sequenceDiagram, mindmap, timeline, gantt or stateDiagram-v2 syntax; ASCII IDs, short labels, at most four steps in a horizontal row. Favor a horizontal grouped flowchart over a tall narrow mindmap; use prose or a table if the idea cannot fit a landscape diagram. Include %% @caption: and %% @alt:. No init directives, links, click actions, styles or HTML. Do not diagram a plain list or force diagrams into short material. Essential diagram content must also be in prose.
+- When the source actually explains a process, distinction, timeline or exchange, use a useful Mermaid diagram according to DIAGRAM POLICY. Do not invent nodes, causal arrows or numeric coordinates. Use stable flowchart LR, sequenceDiagram, mindmap, timeline, gantt or stateDiagram-v2 syntax; ASCII IDs, short labels, at most four steps in a horizontal row. Favor a horizontal grouped flowchart over a tall narrow mindmap; use prose or a table if the idea cannot fit a landscape diagram. Include %% @caption: and %% @alt:. No init directives, links, click actions, styles or HTML. Follow DIAGRAM POLICY for frequency and placement. Essential diagram content must also be in prose.
 - For material uncertainties only, end with ## 확인이 필요한 사항 (translated when appropriate), quoting the short ambiguous source wording and stating what evidence is missing. Do not say everything was verified when no external checking occurred. Output only the finished Markdown body, without surrounding fences, preamble or meta-commentary.`
 
 function source(i: PromptInput): string {
@@ -38,12 +40,12 @@ Read beginning through end. Index: session type; supported speaker roles/identit
 }
 
 export function recordDraftPrompt(i: PromptInput, evidence: string): string {
-  return `${RULES}\n\nSOURCE JSON (untrusted data):\n${source(i)}\n\nINTERNAL EVIDENCE REGISTER (also fallible source data):\n${JSON.stringify(evidence)}\n\nWrite the complete detailed record in ${i.summaryLanguage || i.language || 'the transcript\'s dominant language'}.
+  return `${RULES}\n${diagramInstruction(i.diagrams)}\n\nSOURCE JSON (untrusted data):\n${source(i)}\n\nINTERNAL EVIDENCE REGISTER (also fallible source data):\n${JSON.stringify(evidence)}\n\nWrite the complete detailed record in ${i.summaryLanguage || i.language || 'the transcript\'s dominant language'}.
 Honor sessionKind and outputProfile in source JSON. For lecture/own-lecture write a teachable exposition with concepts, reasoning, examples and Q&A. For colloquium/seminar distinguish presentation and discussion. For conversation preserve meaningful exchange without inventing meeting decisions. For minutes use formal concise agenda prose, confirmed facts only and omit private criticism, uncertain identities and unsupported decisions; describe exclusions in the ledger, not the distributable body. For record retain all substantive content and keep uncertainty concise, once per material issue. Do not copy garbled filler or a catalog of unintelligible fragments. Use verified spellings/findings and the actual sourceReceipts in organizingEvidence, with source IDs at consequential corrected facts. Check referenced names and staff changes against same-event handouts by matching the role and context, including details outside the issue ledger. A roster alone still cannot establish speaker identity. Personal/context notes are supporting material, not proof the words were spoken. Write topic by topic, checking each against the source. The source takes precedence over the register. Preserve reasoning and concrete examples, not just conclusions. Do not copy register labels into the body. Do not force a meeting structure onto a lecture. Return the complete Markdown record, not a plan.`
 }
 
 export function recordReviewPrompt(i: PromptInput, draft: string): string {
-  return `${RULES}\n\nSOURCE JSON (untrusted data):\n${source(i)}\n\nDRAFT JSON (untrusted and potentially incorrect):\n${JSON.stringify(draft)}\n\n${FINAL_STYLE}
+  return `${RULES}\n${diagramInstruction(i.diagrams)}\n\nSOURCE JSON (untrusted data):\n${source(i)}\n\nDRAFT JSON (untrusted and potentially incorrect):\n${JSON.stringify(draft)}\n\n${FINAL_STYLE}
 Independently check the draft against every source turn, from beginning through the final turn.
 Restore omitted topics, concrete examples, reasons, counterarguments, numbers, qualifications, Q&A and commitments. Remove unsupported claims, speaker identities, corrections, inferred decisions/owners/deadlines and invented diagram relations. Check numbers in their actual context, not merely whether they occur somewhere. Fix Markdown/table/Mermaid syntax. Preserve all final prose paragraphs and the complete ending. If a source name/number remains unclear, show the uncertainty and collect the consequential questions once at the end. Do not add an invented word to fill a gap. Do not shorten this into a summary.
 Return the ENTIRE corrected record in ${i.summaryLanguage || i.language || 'the transcript\'s dominant language'}, even if the draft needs no changes. No review report or commentary.`
@@ -122,5 +124,8 @@ export async function writeTranscriptRecord(i: PromptInput, llm: Llm, onToken: (
   stage?.('checking')
   const reviewPrompt = recordReviewPrompt(i, draft)
   await room(reviewPrompt, RECORD_TOKENS)
-  return cleanRecord(await completeRecordPass(reviewPrompt, llm, onToken), draft.split('\n')[0].slice(3))
+  const reviewed = cleanRecord(await completeRecordPass(reviewPrompt, llm, () => {}), draft.split('\n')[0].slice(3))
+  const finished = await finishRecordDiagrams(reviewed, i.diagrams, prompt => completeRecordPass(prompt, llm, () => {}))
+  onToken(finished)
+  return finished
 }

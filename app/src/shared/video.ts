@@ -1,8 +1,9 @@
-export type VideoOptions = { depth: 'detailed' | 'quick' | 'transcript'; visuals: boolean; maxFrames: number; language: string; notes: string; links: string; vault: boolean; mail: boolean }
+import { diagramOptions } from './diagrams'
+export type VideoOptions = { diagrams?: import('./diagrams').DiagramOptions; depth: 'detailed' | 'quick' | 'transcript'; visuals: boolean; maxFrames: number; language: string; notes: string; links: string; vault: boolean; mail: boolean }
 export const defaultVideoOptions: VideoOptions = { depth: 'detailed', visuals: true, maxFrames: 24, language: '한국어', notes: '', links: '', vault: false, mail: false }
 export function videoOptions(raw?: Partial<VideoOptions>): VideoOptions {
   const s = (x: unknown, max: number) => typeof x === 'string' ? x.trim().slice(0, max) : ''
-  return { depth: raw?.depth === 'quick' || raw?.depth === 'transcript' ? raw.depth : 'detailed', visuals: raw?.visuals !== false,
+  return { diagrams: raw?.diagrams ? diagramOptions(raw.diagrams) : undefined, depth: raw?.depth === 'quick' || raw?.depth === 'transcript' ? raw.depth : 'detailed', visuals: raw?.visuals !== false,
     maxFrames: Math.min(96, Math.max(4, Math.round(Number(raw?.maxFrames) || 24))), language: s(raw?.language, 60) || '한국어', notes: s(raw?.notes, 30000), links: s(raw?.links, 6000), vault: !!raw?.vault, mail: !!raw?.mail }
 }
 export type VideoMetadata = { url: string; videoId: string; title: string; channel?: string; uploadDate?: string; durationMs: number; startMs: number; endMs: number; transcriptSource: string; captionLanguage?: string; captionAutomatic?: boolean }

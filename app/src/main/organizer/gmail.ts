@@ -8,7 +8,7 @@ export type { GmailStatus } from '../../shared/gmail'
 
 export const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly'
 type Token = { access_token: string; refresh_token?: string; expiresAt: number; account?: string }
-type Client = { client_id: string; client_secret?: string }
+export type GmailClient = { client_id: string; client_secret?: string }
 export type GmailCodec = { available(): boolean; encode(s: string): Buffer; decode(b: Buffer): string }
 const b64 = (s: string) => Buffer.from(s, 'base64url').toString('utf8')
 export function messageText(payload: any): string {
@@ -26,9 +26,9 @@ export class GmailConnector {
   private message = '자동 메일 검색은 Gmail 연결 후 사용할 수 있습니다.'
   private generation = 0
   private refresh?: Promise<Token>
-  constructor(private dir: string, private codec: GmailCodec, private fetcher: typeof fetch = fetch) {}
+  constructor(private dir: string, private codec: GmailCodec, private fetcher: typeof fetch = fetch, private publisherClient?: GmailClient) {}
   private path(name: string) { return join(this.dir, name) }
-  private client(): Client | undefined { try { return JSON.parse(readFileSync(this.path('client.json'), 'utf8')) } catch { return } }
+  private client(): GmailClient | undefined { try { return JSON.parse(readFileSync(this.path('client.json'), 'utf8')) } catch { return this.publisherClient?.client_id.endsWith('.apps.googleusercontent.com') ? this.publisherClient : undefined } }
   private token(): Token | undefined {
     if (!this.codec.available() || !existsSync(this.path('token.local'))) return
     try {
@@ -49,8 +49,8 @@ export class GmailConnector {
     const storageAvailable = this.codec.available(), t = this.token()
     if (t && !t.refresh_token && t.expiresAt <= Date.now()) this.needsLogin = true
     const connected = storageAvailable && !this.needsLogin && (!!t?.refresh_token || !!t && t.expiresAt > Date.now())
-    return { configured: !!this.client(), connected, connecting: this.connecting, storageAvailable, needsLogin: this.needsLogin, account: t?.account,
-      message: !storageAvailable ? '운영체제의 보안 저장소를 사용할 수 없어 로그인 저장을 중지했습니다. 브라우저에서 선택한 메일은 계속 추가할 수 있습니다.' : this.needsLogin ? '연결이 만료됐거나 저장된 인증 정보를 읽지 못했습니다. Google에 다시 로그인하세요.' : this.message }
+    return { method: 'oauth', clientSource: existsSync(this.path('client.json')) ? 'personal' : this.client() ? 'publisher' : undefined, configured: !!this.client(), connected, connecting: this.connecting, storageAvailable, needsLogin: this.needsLogin, account: t?.account,
+      message: !storageAvailable ? '운영체제의 보안 저장소를 사용할 수 없어 로그인 저장을 중지했습니다. 시스템 키링을 활성화해야 합니다.' : this.needsLogin ? '연결이 만료됐거나 저장된 인증 정보를 읽지 못했습니다. Google에 다시 로그인하세요.' : !this.client() ? '배포용 Google 로그인 앱 등록이 아직 준비되지 않았습니다. Gmail 자동 연결은 등록 후 사용할 수 있습니다.' : this.message }
   }
   configure(json: unknown) {
     const root = json as any, c = root?.installed
@@ -69,7 +69,7 @@ export class GmailConnector {
     return false
   }
   async connect(open: (url: string) => Promise<void>): Promise<GmailStatus> {
-    const client = this.client(); if (!client) throw new Error('자동 검색용 Google 앱 등록이 아직 없습니다. 브라우저에서 메일을 선택해 자료로 추가할 수 있습니다.')
+    const client = this.client(); if (!client) throw new Error('배포용 Google 로그인 앱 등록이 아직 없습니다. Gmail 웹페이지를 여는 것만으로는 자동 검색 권한이 연결되지 않습니다.')
     if (!this.codec.available()) throw new Error('운영체제의 보안 저장소를 먼저 활성화하세요.')
     if (this.connecting) return this.status()
     if (existsSync(this.path('token.local'))) await this.disconnect()
@@ -164,6 +164,7 @@ export class GmailConnector {
     if (generation !== this.generation) throw new Error('Gmail 연결이 해제되었습니다.')
     return output
   }
+  async shutdown() { this.generation++; this.cancelLogin?.() }
   async disconnect() {
     const t = this.token(), hadToken = existsSync(this.path('token.local')), generation = ++this.generation
     this.cancelLogin?.(); this.refresh = undefined; this.needsLogin = false

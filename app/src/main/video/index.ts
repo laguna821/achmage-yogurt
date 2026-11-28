@@ -1,3 +1,5 @@
+import { diagramOptions, diagramInstruction, type DiagramOptions } from '../../shared/diagrams'
+import { finishDiagramSections, separateDiagrams, placeDiagram } from '../notes/sectionDiagrams'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, realpathSync, statSync } from 'node:fs'
 import { join, relative, isAbsolute } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -11,7 +13,7 @@ import { DATA, representativeFrames, hash, json, renderVideoDocument, turnBatche
 import { candidates, contactSheet, ensureVideo, extractFrame } from './media'
 import { investigate } from './research'
 import type { Evidence } from '../../shared/organizer'
-type Dependencies = { sources?: VideoSources; root: string; store: Pick<Store, 'meeting' | 'notes' | 'segments' | 'setNotes'>; changed: (s: VideoState) => void; context?: (id: string, options: VideoOptions, signal: AbortSignal) => Promise<Evidence[]>; modelKey: () => string }
+type Dependencies = { diagramDefaults?: () => DiagramOptions; sources?: VideoSources; root: string; store: Pick<Store, 'meeting' | 'notes' | 'segments' | 'setNotes'>; changed: (s: VideoState) => void; context?: (id: string, options: VideoOptions, signal: AbortSignal) => Promise<Evidence[]>; modelKey: () => string }
 const terminal = new Set(['idle', 'ready', 'partial', 'questions', 'failed', 'cancelled', 'interrupted'])
 export class VideoWorkspace {
   private states = new Map<string, VideoState>()
@@ -49,6 +51,7 @@ export class VideoWorkspace {
     // Legacy document T IDs refer to the original DB order, never the new normalized order.
     if(state.document && !state.evidenceTurns) state.evidenceTurns = segments.filter(t=>t.text.trim()).map((t,i)=>({id:`T${i+1}`,text:t.text,startMs:t.startMs+state!.metadata.startMs,endMs:t.endMs+state!.metadata.startMs}))
     state.transcriptReady = segments.some(t => t.text.trim()) && !meeting.transcriptionPending && (!state.import || state.import.stage === 'done')
+    state.options.diagrams = diagramOptions(state.options.diagrams || this.p.diagramDefaults?.())
     this.states.set(id, state); return structuredClone(state)
   }
   save(state: VideoState) { const dir = this.dir(state.meetingId); mkdirSync(dir, { recursive: true, mode: 0o700 }); state.updatedAt = Date.now(); this.states.set(state.meetingId, structuredClone(state)); writeFileSync(join(dir, 'state.json.tmp'), JSON.stringify(state, null, 2), { mode: 0o600 }); renameSync(join(dir, 'state.json.tmp'), join(dir, 'state.json')); this.p.changed(structuredClone(state)) }
@@ -140,11 +143,25 @@ export class VideoWorkspace {
       }
       stage('finalizing', '문서 전체의 중복과 흐름을 다듬어 읽기 좋은 최종 정리본을 만들고 있습니다.')
       const reviewed=doc
-      doc=await this.cached<VideoDocument>(s,['final-edit-v1',FINAL_STYLE,reviewed,turns,s.frames,contextText,s.options],signal,async()=>{
-        const edited=await ask(`${DATA}\n${FINAL_STYLE}\nEdit the complete independently checked document as ONE coherent reader-ready document in ${s.options.language}. Source turns are supplied to check details. Preserve all substantive topics and their supporting examples. Combine overlapping sections and provide a useful overview. Return JSON {keyPoints:[{text,refs}],topics:[{title,paragraphs:[{text,refs}],frameIds}],questions:[],coverage:[{sourceTopicId,finalTopicIndex}]}. Every original topic ID must appear in coverage, pointing to its zero-based final topic index; this is a completeness map, not reader-facing text. Keep valid supplied T/V IDs in refs and real frameIds. No URLs or playback timestamps in prose. Tables, prose and meaningful source-supported Mermaid are allowed. Do not truncate the ending.\nSOURCE:${JSON.stringify(turns)}\nSCREENS:${JSON.stringify(s.frames)}\nCONTEXT:${contextText}\nUSER OPTIONS:${JSON.stringify(s.options)}\nCHECKED DOCUMENT:${JSON.stringify(reviewed)}`,undefined,24000)
+      doc=await this.cached<VideoDocument>(s,['final-edit-v2',diagramInstruction(s.options.diagrams),FINAL_STYLE,reviewed,turns,s.frames,contextText,s.options],signal,async()=>{
+        const edited=await ask(`${DATA}\n${FINAL_STYLE}\n${diagramInstruction(s.options.diagrams)}\nEdit the complete independently checked document as ONE coherent reader-ready document in ${s.options.language}. Source turns are supplied to check details. Preserve all substantive topics and their supporting examples. Combine overlapping sections and provide a useful overview. Return JSON {keyPoints:[{text,refs}],topics:[{title,paragraphs:[{text,refs}],frameIds}],questions:[],coverage:[{sourceTopicId,finalTopicIndex}]}. Every original topic ID must appear in coverage, pointing to its zero-based final topic index; this is a completeness map, not reader-facing text. Keep valid supplied T/V IDs in refs and real frameIds. No URLs or playback timestamps in prose. Tables, prose and meaningful source-supported Mermaid are allowed. Do not truncate the ending.\nSOURCE:${JSON.stringify(turns)}\nSCREENS:${JSON.stringify(s.frames)}\nCONTEXT:${contextText}\nUSER OPTIONS:${JSON.stringify(s.options)}\nCHECKED DOCUMENT:${JSON.stringify(reviewed)}`,undefined,24000)
         const result=validateDocument(edited,turns,s.frames)
         if(!Array.isArray(edited.coverage)||reviewed.topics.some(t=>!edited.coverage.some((c:any)=>c.sourceTopicId===t.id&&Number.isInteger(c.finalTopicIndex)&&result.topics[c.finalTopicIndex])))throw new Error('최종 편집에서 일부 주제의 대응을 확인하지 못했습니다. 이전 문서와 검수 캐시를 보존했습니다.')
         result.questions=reviewed.questions
+        return result
+      })
+      doc = await this.cached<VideoDocument>(s, ['section-diagrams-v1', doc, s.options.diagrams], signal, async () => {
+        const result = structuredClone(doc), prefs = diagramOptions(s.options.diagrams)
+        const bodies = await finishDiagramSections(result.topics.map(t => ({ id: t.id, title: t.title, body: t.paragraphs.map(p => p.text).join('\n\n') })), prefs, async prompt => JSON.stringify(await ask(prompt, undefined, 16000)))
+        result.topics.forEach((t, i) => {
+          // Keep each prose paragraph's source refs. New diagram cites the union of its section's refs.
+          const graphs = separateDiagrams(bodies[i]).graphs
+          const refs = [...new Set(t.paragraphs.flatMap(p => p.refs))]
+          const prose = t.paragraphs.map(p => ({ ...p, text: separateDiagrams(p.text).prose })).filter(p => p.text)
+          const diagrams = graphs.map(g => ({ text: placeDiagram('', [g], prefs), refs }))
+          t.paragraphs = prefs.placement === 'before' ? [...diagrams, ...prose] : [...prose, ...diagrams]
+        })
+        result.keyPoints = result.keyPoints.map(p => ({ ...p, text: separateDiagrams(p.text).prose })).filter(p => p.text)
         return result
       })
       doc.questions = doc.questions.filter(q=>q.category&&q.refs?.length).slice(0, 8).map((q, n) => ({ ...q, id: `Q${n + 1}`, answer: s.document?.questions.find(old => old.question === q.question)?.answer }))

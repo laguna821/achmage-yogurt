@@ -969,3 +969,13 @@ html:not(.widget) button:focus-visible, html:not(.widget) input:focus-visible { 
 .mail-context summary span,.mail-consent { font-weight:400; color:var(--muted); font-size:12px; }
 .mail-search-connected { margin-top:18px; padding-top:12px; border-top:1px solid var(--line); }
 .organizer-scope label:has(input:disabled) { color:var(--muted); }
+
+.diagram-options { min-width:0; margin:12px 0; padding:16px; border:1px solid var(--line); border-radius:12px; }
+.diagram-options legend { padding:0 6px; font-weight:600; }
+.diagram-options label { display:flex; flex-direction:column; gap:8px; min-width:0; }
+.diagram-options select { width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:9px; background:var(--bg); color:var(--ink); font:inherit; }
+.diagram-options p { margin:12px 0 0; line-height:1.6; }
+
+.diagram-settings { padding:20px; }
+.diagram-settings > h2 { font-size:17px; font-weight:650; margin:0 0 10px; }
+.diagram-settings > p { line-height:1.7; color:var(--muted); }

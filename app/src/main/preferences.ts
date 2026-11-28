@@ -1,3 +1,4 @@
+import { diagramOptions } from '../shared/diagrams'
 import { app, BrowserWindow, ipcMain, nativeTheme } from 'electron'
 import { loadSettings, localeOf, recordingReminderOn, spokenSetting, stopsWhenCallEnds, updateSettings, visibilityOf, summaryLanguageSetting } from './settings'
 import { systemLocale } from './locale'
@@ -52,7 +53,7 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
     // what the Mac says, so a change in System Settings shows here
     // locale: every window (main, card, widget) shows the interface language
     // language: the one picked ('' is the Mac's); locale: the one in use; systemLocale: the Mac's, for the picker
-    return { closeBehavior: s.closeBehavior ?? defaultCloseBehavior(os), theme: s.theme ?? 'system', openAtLogin: d.loginOn(s.openAtLogin), showInMenuBar: s.showInMenuBar !== false, appVisibility: !visible.showInMenuBar ? 'dock' : visible.showInDock ? 'both' : 'menu-bar', language: isLocale(s.language) ? s.language : '', locale: localeOf(s, systemLocale()), systemLocale: systemLocale(), myName: s.myName?.trim() || d.macName(), macName: d.macName(), stopWhenCallEnds: stopsWhenCallEnds(s), recordingReminder: recordingReminderOn(s), keepRecordings: s.keepRecordings !== false, jargon: cleanJargon(s.jargon), spoken: spokenSetting(s), summaryLanguage: summaryLanguageSetting(s) }
+    return { diagrams: diagramOptions(s.diagrams), closeBehavior: s.closeBehavior ?? defaultCloseBehavior(os), theme: s.theme ?? 'system', openAtLogin: d.loginOn(s.openAtLogin), showInMenuBar: s.showInMenuBar !== false, appVisibility: !visible.showInMenuBar ? 'dock' : visible.showInDock ? 'both' : 'menu-bar', language: isLocale(s.language) ? s.language : '', locale: localeOf(s, systemLocale()), systemLocale: systemLocale(), myName: s.myName?.trim() || d.macName(), macName: d.macName(), stopWhenCallEnds: stopsWhenCallEnds(s), recordingReminder: recordingReminderOn(s), keepRecordings: s.keepRecordings !== false, jargon: cleanJargon(s.jargon), spoken: spokenSetting(s), summaryLanguage: summaryLanguageSetting(s) }
   })
   ipcMain.handle('settings:close-behavior', (_e, value: unknown) => {
     if (value === 'quit' || value === 'background') updateSettings(d.file, { closeBehavior: value })
@@ -72,6 +73,7 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
     for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('settings:language', locale)
     return locale
   })
+  ipcMain.handle('settings:diagrams', (_e, value) => { const diagrams = diagramOptions(value); updateSettings(d.file, { diagrams }); return diagrams })
   ipcMain.handle('settings:summary-language', (_e, v: unknown) => {
     if (v !== '' && !isLocale(v)) return
     updateSettings(d.file, { summaryLanguage: v || undefined })

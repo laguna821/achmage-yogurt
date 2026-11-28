@@ -4,7 +4,7 @@ import { OutputLimitError } from '../src/main/outputLimit'
 import { enhance, type Llm, type PromptInput } from '../src/main/notes/enhance'
 import type { Segment } from '../src/main/store'
 
-const source: PromptInput = { title: '교수회의', attendees: [{ name: '김 교수', email: null }], mine: '', language: 'Korean', oneMic: true,
+const source: PromptInput = { diagrams: { mode: 'off', placement: 'after' }, title: '교수회의', attendees: [{ name: '김 교수', email: null }], mine: '', language: 'Korean', oneMic: true,
   transcript: '[0:00] [channel=me; label=me] 워크숍은 12월 18일을 제안했다.\n[45:00] [channel=me; label=me] 아직 결정하지 않았다. 마지막에는 peer review 사례를 설명했다.' }
 const draft = '## 개요\n\n워크숍 운영을 검토했다.\n\n## 워크숍 날짜\n\n12월 18일이 제안되었으나 아직 결정되지 않았다.'
 const final = draft + '\n\n## 동료 평가 사례\n\n마지막에 peer review 사례를 설명했다.'
@@ -46,7 +46,7 @@ describe('Achmage transcript record', () => {
     expect(streamed).toEqual([final])
   })
   it('preserves final prose, task tables and complete Mermaid blocks', () => {
-    const md = '## 개요\n\n본문이다.\n\n| 과제 | 담당 | 기한 |\n| --- | --- | --- |\n| 검토 | 미정 | 미정 |\n\n```mermaid\nflowchart LR\nA["검토"] --> B["보완"]\n```\n\n## 확인이 필요한 사항\n\n마지막 수치는 아직 확인되지 않았다.'
+    const md = '## 개요\n\n본문이다.\n\n| 과제 | 담당 | 기한 |\n| --- | --- | --- |\n| 검토 | 미정 | 미정 |\n\n```mermaid\nflowchart LR\n%% @caption: 논의 구조\n%% @alt: 원문에서 확인된 개념과 미확정 상태\nA["검토"] --> B["보완"]\n```\n\n## 확인이 필요한 사항\n\n마지막 수치는 아직 확인되지 않았다.'
     expect(cleanRecord('설명합니다.\n' + md)).toBe(md)
     expect(cleanRecord('```markdown\n' + md + '\n```')).toBe(md)
     expect(() => cleanRecord(md + '\n```mermaid\nflowchart LR')).toThrow('도식이 끝나지')
@@ -59,11 +59,12 @@ describe('Achmage transcript record', () => {
     expect(calls).toBe(0)
   })
   it('uses original timed channel evidence, never old compact parts or fuzzy name substitutions', async () => {
+    const diagramFinal = final.replace('아직 결정되지 않았다.', '아직 결정되지 않았다.\n\n```mermaid\nflowchart LR\n%% @caption: 논의 구조\n%% @alt: 원문에서 확인된 개념과 미확정 상태\nA["12월 18일 제안"] --- B["미결정"]\n```') + '\n\n```mermaid\nflowchart LR\n%% @caption: 논의 구조\n%% @alt: 원문에서 확인된 개념과 미확정 상태\nA["동료 평가"] --- B["사례 설명"]\n```'
     const prompts: string[] = []
-    const llm: Llm = { recordMode: true, contextSize: 131_072, count: async xs => xs.map(x => x.length), chat: async p => { prompts.push(p); return prompts.length === 1 ? '확인 대기' : final } }
+    const llm: Llm = { recordMode: true, contextSize: 131_072, count: async xs => xs.map(x => x.length), chat: async p => { prompts.push(p); return prompts.length === 1 ? '확인 대기' : diagramFinal } }
     const segments: Segment[] = [{ id: 1, meetingId: 'm', track: 'me', startMs: 60_000, endMs: 61_000, speaker: 'me', text: '김 서현 교수의 발언은 불확실하다.' }]
     const result = await enhance({ meeting: { title: '교수회의', attendees: source.attendees }, mine: '', segments, language: 'ko' }, llm, () => {}, undefined, [{ lines: ['anything'], summary: 'LOSSY OLD SUMMARY' }])
-    expect(result).toBe(final)
+    expect(result).toBe(diagramFinal)
     expect(prompts).toHaveLength(3)
     for (const prompt of prompts) {
       expect(prompt).toContain('[1:00] [channel=me; label=me] 김 서현 교수')

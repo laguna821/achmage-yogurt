@@ -13,6 +13,7 @@ export function ImportWorkspace({onOpen}:{onOpen:(id:string)=>void}){
   const [open,setOpen]=useState(false),[tab,setTab]=useState<'file'|'url'>('file'),[files,setFiles]=useState<ImportFile[]>([]),[jobs,setJobs]=useState<ImportJob[]>([])
   const [url,setUrl]=useState(''),[title,setTitle]=useState(''),[caption,setCaption]=useState(true),[start,setStart]=useState(''),[end,setEnd]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false)
   const [video,setVideo]=useState<VideoOptions>({...defaultVideoOptions}),[model,setModel]=useState('')
+  useEffect(()=>{void window.yogurt.settings.get().then(s=>setVideo(v=>v.diagrams?v:{...v,diagrams:s.diagrams})).catch(()=>{})},[])
   const [videoJobs,setVideoJobs]=useState<VideoState[]>([])
   const [tools,setTools]=useState<{name:string;ready:boolean;version:string}[]>([])
   useEffect(()=>{void window.yogurt.imports.list().then(setJobs);return window.yogurt.imports.onChange(setJobs)},[])

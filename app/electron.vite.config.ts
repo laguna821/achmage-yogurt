@@ -5,10 +5,11 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
   main: {
+    define: { __GMAIL_CLIENT__: JSON.stringify(process.env.YOGURT_GOOGLE_CLIENT_ID ? { client_id: process.env.YOGURT_GOOGLE_CLIENT_ID, client_secret: process.env.YOGURT_GOOGLE_CLIENT_SECRET || undefined } : null) },
     build: {
       // yauzl, yazl and zod are bundled in, so their licences go next to the bundle
       license: { fileName: 'LICENSES.txt' },
-      externalizeDeps: { exclude: ['@yogurt/picker'] },
+      externalizeDeps: { exclude: ['@yogurt/picker', 'pele'] },
       rollupOptions: { input: { index: resolve('src/main/index.ts'), engine: resolve('src/engine/worker.ts') } },
     },
   },

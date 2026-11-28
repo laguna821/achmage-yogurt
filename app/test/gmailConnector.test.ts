@@ -113,3 +113,16 @@ it('does not call a corrupt stored token connected and does not replace credenti
   writeFileSync(join(dir, 'token.local'), 'broken')
   expect(client.status()).toMatchObject({ connected: false, needsLogin: true })
 })
+
+it('uses a publisher client without user JSON and leaves no authorization claim when registration is absent', async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'yogurt-gmail-publisher-'));dirs.push(dir)
+  const absent=new GmailConnector(dir,testCodec)
+  expect(absent.status()).toMatchObject({configured:false,connected:false,method:'oauth'})
+  let opened='';await expect(absent.connect(async url=>{opened=url})).rejects.toThrow('Google 로그인 앱 등록');expect(opened).toBe('')
+  const configured=new GmailConnector(dir,testCodec,fetch,{client_id:'publisher.apps.googleusercontent.com'})
+  expect(configured.status()).toMatchObject({configured:true,clientSource:'publisher'})
+  await configured.connect(async url=>{opened=url})
+  expect(new URL(opened).searchParams.get('client_id')).toBe('publisher.apps.googleusercontent.com')
+  expect(existsSync(join(dir,'client.json'))).toBe(false)
+  await configured.shutdown();expect(configured.status().connecting).toBe(false)
+})
