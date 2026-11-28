@@ -1,14 +1,13 @@
 import { diagramOptions } from '../../shared/diagrams'
 import { setSourceProfile,localVaultPath } from './localSources'
 import { loadSettings, updateSettings } from '../settings'
-import { ipcMain, dialog, clipboard, safeStorage, shell } from 'electron'
-import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { ipcMain, dialog, clipboard, shell } from 'electron'
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { Organizer } from './index'
 import { GmailAccess } from './gmailAccess'
 import { selectedMailEvidence } from './selectedMail'
-import { secureGmailCodec } from './gmailStorage'
 import { importMaterial } from './runtime'
 import type { OrganizerOptions, OrganizerContext } from '../../shared/organizer'
 
@@ -17,7 +16,7 @@ export function createOrganizerHost(profile: string, skillDir: string, known: (i
   ipcMain.handle('sources:vault', () => localVaultPath() || '')
   ipcMain.handle('sources:choose-vault', async () => { const r = await dialog.showOpenDialog({title:'맥락 자료를 찾을 볼트 폴더',properties:['openDirectory']}); if (!r.canceled) updateSettings(join(profile,'settings.json'),{vaultPath:r.filePaths[0]}); return localVaultPath() || '' })
   ipcMain.handle('sources:clear-vault', () => { updateSettings(join(profile,'settings.json'),{vaultPath:undefined}); return '' })
-  const gmail = new GmailAccess(profile, secureGmailCodec(safeStorage))
+  const gmail = new GmailAccess(profile)
   const organizer = new Organizer(join(profile, 'organizer'), skillDir, changed, gmail, () => diagramOptions(loadSettings(join(profile, 'settings.json')).diagrams))
   const check = (id: unknown) => { if (!known(id)) throw new Error('기록을 찾지 못했습니다.'); return id }
   const importPaths = async (id: string, paths: string[]) => {
@@ -52,16 +51,10 @@ export function createOrganizerHost(profile: string, skillDir: string, known: (i
   ipcMain.handle('organizer:remove', (_e, id: unknown, evidenceId: unknown) => { if (typeof evidenceId !== 'string') throw new Error('자료를 확인하세요.'); return organizer.removeAttachment(check(id), evidenceId) })
   ipcMain.handle('organizer:open-work', (_e, id: unknown) => shell.openPath(join(profile, 'organizer', check(id))))
   ipcMain.handle('gmail:status', () => gmail.status())
-  ipcMain.handle('gmail:import-client', async () => {
-    const result = await dialog.showOpenDialog({ title: 'Google Desktop OAuth 클라이언트 등록', properties: ['openFile'], filters: [{ name: 'Google OAuth 클라이언트', extensions: ['json'] }] })
-    if (!result.canceled) gmail.configure(JSON.parse(readFileSync(result.filePaths[0], 'utf8')))
-    return gmail.status()
-  })
-  ipcMain.handle('gmail:connect', () => gmail.connect(url => shell.openExternal(url)))
+  ipcMain.handle('gmail:connect', () => gmail.connect())
+  ipcMain.handle('gmail:verify', () => gmail.verify())
   ipcMain.handle('gmail:disconnect', () => gmail.disconnect())
-  ipcMain.handle('gmail:guide', () => shell.openExternal('https://developers.google.com/identity/protocols/oauth2/native-app'))
-  ipcMain.handle('gmail:open-browser', () => shell.openExternal('https://mail.google.com/'))
-  ipcMain.handle('gmail:manage-access', () => shell.openExternal('https://myaccount.google.com/connections'))
+  ipcMain.handle('gmail:install-browser', () => shell.openExternal('https://www.google.com/chrome/'))
   ipcMain.handle('organizer:mail-paste', (_e, id: unknown, input: unknown) => organizer.attach(check(id), [selectedMailEvidence(input)]))
   ipcMain.handle('organizer:mail-search', async (_e, id: unknown, query: unknown) => {
     check(id); if (typeof query !== 'string') throw new Error('메일 검색어를 입력하세요.')

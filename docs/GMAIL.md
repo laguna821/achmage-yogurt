@@ -1,29 +1,29 @@
-# Gmail 연결 · 0.6.2-achmage.7
+# Gmail 연결 · 0.6.2-achmage.8
 
-연결 창은 Electron `shell.openExternal`을 통해 **운영체제의 기본 브라우저**로 연다. Firefox를 기본으로 쓰는 컴퓨터에서는 Firefox, 다른 컴퓨터에서는 그 컴퓨터의 기본 브라우저를 사용한다. 별도 Chromium 실행·실행 파일 선택·CDP pipe 기반 Gmail 읽기 경로는 제거했다. 이전 전용 프로필은 자동으로 읽거나 삭제하지 않는다.
+설정 → 자료 연결 → **Gmail 연결**에서 Yogurt 전용 브라우저를 연다. Google 로그인과 2단계 인증을 마친 뒤 받은편지함이 보이면 창을 닫는다. Yogurt가 저장된 로그인으로 실제 Gmail 검색 화면과 계정 주소를 확인한 후에만 연결됨으로 표시한다. 사용자는 Google Cloud 프로젝트나 OAuth JSON을 설정하지 않는다.
 
-## 현재 연결 상태
+## 동작과 저장
 
-배포용 Google OAuth 앱 등록이 아직 없다. 따라서 현재 빌드의 Google 계정 연결 버튼은 준비되지 않은 상태를 표시한다. Gmail 웹페이지 열기는 가능하지만 이것만으로 메일 검색 권한이 생기지 않는다. 로그인/권한 승인/메일 읽기 실계정 시험은 미실시다. 수동 본문 첨부는 자동 연결의 대체 구현이 아니다.
+- 일반 Chrome/Chromium/Edge 실행 파일을 사용한다. 로그인 창에 자동화·원격 디버깅 플래그를 붙이지 않는다. Workbench의 테스트 Chromium 자동 선택은 제거했다.
+- `gmail-browser/profile`은 Yogurt 전용 프로필이다. 다른 브라우저의 프로필·쿠키를 읽거나 복사하지 않는다. 기본 브라우저 설정도 변경하지 않는다.
+- 창을 닫은 뒤 같은 프로필을 비공개 상속 파이프로 열어 Gmail 화면을 읽는다. 네트워크 디버깅 포트를 열지 않는다. 이것은 Gmail 웹 화면 연결이며, Google의 OAuth API 승인이나 공식 인증을 받은 통합이라는 뜻이 아니다.
+- 앱을 다시 실행할 때 연결을 재확인한다. 계정이 바뀌거나 Google 로그인 화면으로 돌아오면 검색 자료를 반환하지 않고 다시 연결하도록 안내한다.
+- 정리 준비에서 연결된 Gmail을 선택하면 관련 메일을 자동 검색한다. 특정 자료는 검색어로 미리 가져올 수 있다. 최대 3개 대화의 본문과 출처를 수집하며, 사용한 내용은 선택한 AI에 전달한다. Gmail 웹에서 메일을 여는 과정에서 읽음 상태가 바뀔 수 있다.
+- 연결 해제는 Yogurt 프로필을 삭제한다. 로그인 창이 열린 상태라면 사용자가 창을 닫은 뒤 삭제한다. 사용자가 열어 둔 브라우저 프로세스를 강제로 종료하지 않는다.
+- 이전 OAuth 설정과 토큰은 사용하거나 자동 삭제하지 않는다. OAuth 코드의 단위 검증은 유지하지만 사용자 메뉴에서는 개발자 설정과 단순 Gmail 바로가기를 제거했다.
 
-배포자는 Google Desktop OAuth 클라이언트를 등록하고 Gmail API와 동의 화면을 구성한 후 `YOGURT_GOOGLE_CLIENT_ID`와 필요한 `YOGURT_GOOGLE_CLIENT_SECRET`을 빌드 시 제공한다. 등록값을 임의로 만들거나 타 앱의 ID를 재사용하지 않는다. 배포 빌드에 클라이언트 설정을 포함하면 일반 사용자는 별도 JSON 설정 없이 Google 계정 연결을 누를 수 있다. 데스크톱 앱에 포함되는 클라이언트 값은 비밀 유지 수단이 아니며, 사용자 토큰은 배포 파일에 포함하지 않는다. 공개 배포 전 제한 범위 검증·Limited Use와 선택한 AI로 전달되는 데이터 흐름 검토가 필요하다.
+## 브라우저 준비
 
-개인용 Desktop OAuth 앱이 이미 있는 개발자에게만 고급 JSON 설정을 제공한다. 개인 설정은 배포 설정보다 우선하고, 연결 중에는 교체할 수 없다. External Testing 상태에서는 Gmail 재인증이 7일마다 필요할 수 있다.
+Windows/macOS/Linux의 설치된 Chrome/Chromium/Edge를 찾는다. 없으면 공식 Chrome 설치 안내를 제공한다. 이 Linux 기기에는 Google 공식 배포 `.deb`에서 정식 Chrome을 사용자 전용 경로 `~/.local/share/achmage-yogurt/browser/google-chrome`에 준비했다. 이 로컬 추출본은 시스템 패키지 관리자의 자동 업데이트 대상이 아니므로 배포 브라우저 버전 관리가 필요하다. 일반 배포에서는 설치된 브라우저 사용을 우선한다.
 
-## 인증과 데이터
+niri/Sway/Hyprland에서 실행 중인 Secret Service가 확인되면 로그인·검색 모두 `gnome-libsecret` 저장소를 선택한다. 평문 저장을 강제하는 옵션이나 Google 로그인 보호를 우회하는 옵션은 사용하지 않는다.
 
-- 시스템 브라우저 + PKCE S256 + 일회성 state + 127.0.0.1 loopback으로 `gmail.readonly`를 요청한다.
-- 브라우저 쿠키를 복사하거나 읽지 않는다. Google이 앱에 발급한 토큰만 사용한다.
-- OS 보안 저장소로 암호화해 로컬에 저장한다. Linux의 basic_text/unknown은 거부한다. 보안 저장소가 없으면 별도 안내를 표시하며 평문으로 우회하지 않는다.
-- 연결 후 회의·Plaud·영상 정리에서 관련 메일을 검색·대조한다. 검색마다 최대 3건을 읽고 실제 출처와 함께 사용한다. 사용된 메일 내용은 설정된 AI로 전달된다.
-- 연결 해제는 로컬 토큰 제거를 먼저 수행하고 Google 취소를 요청한다. 원격 취소 실패를 성공으로 표시하지 않는다.
+## 검증 범위
 
-## 근거와 검증
+단위 테스트는 로그인 창만 열린 경우 미연결, 로그인 후 검색 검증, 계정 변경, 만료, 프로필 보관/삭제 경합, 메일 식별자 검사를 확인한다. 실제 정식 Chrome 파이프 테스트는 한국어 본문 읽기와 전용 프로필 유지, 정상 종료를 검증한다. UI 테스트는 연결 버튼, Google 로그인 대기 상태, 개발자 설정 제거, 연결 후 검색 화면을 검증한다. 모의 계정 테스트는 실제 Google 인증 성공의 증거가 아니다.
 
-- [Google 데스크톱 OAuth](https://developers.google.com/identity/protocols/oauth2/native-app)
-- [Google OAuth 정책](https://developers.google.com/identity/protocols/oauth2/policies)
-- 요구 수정 연구: `research:rr-cb16ec4d70d0a537e027a36d846335fc:66a2da187cc2a92a6c9152b3e05c4cc16fa10edbf67b5014280d8ea4472cb842`
-- 단위 테스트: PKCE/state/loopback, 읽기 요청, 토큰 갱신·해제·취소, 배포 클라이언트 설정, 등록 누락 표시.
-- Electron UI: OS 외부 열기 호출, 전용 브라우저 API 제거, 연결 전 상태, 연결된 계정의 검색 UI. 실제 Google 로그인 시험과 구분한다.
+실계정 로그인과 연결 검증은 사용자가 Google 로그인을 마친 뒤 별도로 확인한다. Google 로그인 거부나 Gmail 화면 변경이 발생하면 구체적인 오류를 표시하고 연결 성공으로 처리하지 않는다.
 
-완료 검증: `research:rr-cb16ec4d70d0a537e027a36d846335fc:c922a30f529dc56e0774b6ec16ceda3acf6010b5c950e91e3815fc9c9032efdd`. Linux 패키지에서는 `configured=false`, `storageAvailable=false`를 확인했다. gnome-keyring 서비스는 있으나 Electron의 보안 저장소 선택은 해결되지 않았다. 실계정 연결 완료로 간주하지 않는다.
+승인·설계 근거: `research:rr-d00a1dd43e99cce0db5a774a00c46d63:3bf84d6d08e4b8c2d63cf5b2ab4d6558b5bb676ec815d9190492d751080f2c18`.
+
+로컬 설치 검증: `research:rr-d00a1dd43e99cce0db5a774a00c46d63:bbcb3c5dbab1317d69354f10af7d16e8d6f6338b2bc75a394c61cf0f036a5c39`. 22개 테스트, TypeScript, 소스 UI, 패키지 기능·정상 종료 검증 통과. 실계정 로그인은 사용자 인증 대기 상태이며 공개 릴리스는 하지 않았다.

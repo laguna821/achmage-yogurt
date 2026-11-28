@@ -961,6 +961,9 @@ html:not(.widget) button:focus-visible, html:not(.widget) input:focus-visible { 
 /* Gmail: ordinary browser capture is usable without an OAuth app registration. */
 .gmail-settings-note,.gmail-advanced { padding:16px 20px; font-size:13px; line-height:1.7; color:var(--muted); border-top:1px solid var(--line); }
 .gmail-settings-note p,.gmail-advanced p { margin:0 0 10px; }
+.gmail-settings-note ol { list-style:decimal; padding-left:22px; margin:12px 0 16px; }
+.gmail-settings-note li { padding-left:3px; margin:5px 0; }
+.gmail-settings-note .organizer-actions { margin:14px 0; flex-wrap:wrap; }
 .gmail-advanced summary { cursor:pointer; color:var(--ink); font-weight:550; }
 .gmail-advanced[open] summary { margin-bottom:12px; }
 .gmail-advanced .organizer-actions { margin-top:12px; flex-wrap:wrap; }

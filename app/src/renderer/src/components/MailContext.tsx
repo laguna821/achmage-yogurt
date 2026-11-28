@@ -16,7 +16,6 @@ export function MailContext({ status, busy, action, attach, search, settings }: 
     <p>연결된 Gmail을 사용하도록 선택하면 정리 중 필요한 메일을 자동으로 찾습니다. 미리 특정 메일을 추가하려면 검색어를 입력하세요.</p>
     <details data-testid="mail-manual"><summary>메일 본문 직접 첨부 (선택)</summary>
     <p>1. Gmail에서 필요한 메일을 열고 본문을 복사하세요. 발신자와 날짜를 함께 넣으면 더 정확합니다.</p>
-    <button className="workspace-button" disabled={busy} onClick={() => void action(() => window.yogurt.organizer.gmail.openBrowser())}>브라우저에서 Gmail 열기</button>
     <p>2. 아래 내용을 확인한 다음 ‘이 메일을 자료에 추가’를 누르세요.</p>
     <div className="organizer-form-grid">
       <label>메일 제목<input data-testid="mail-title" value={mail.title} maxLength={300} disabled={busy} onChange={e => setMail({ ...mail, title: e.target.value })} placeholder="예: 11월 연구 회의 안내" /></label>

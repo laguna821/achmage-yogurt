@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, symlinkSync, existsSync } from 'node:fs'
 import { tmpdir, homedir } from 'node:os'
 import { join } from 'node:path'
 
-test('Gmail uses system browser dispatch and honest registration status; direct search and attachment persistence', async () => {
+test('Gmail managed login flow, verified status, direct search and attachment persistence', async () => {
   const profile=mkdtempSync(join(tmpdir(),'yogurt-gmail-ui-')),file=join(profile,'meeting.txt')
   const models=join(homedir(),'.config/Achmage Yogurt/models');if(existsSync(models))symlinkSync(models,join(profile,'models'))
   writeFileSync(file,'회의 날짜는 메일로 확인하기로 했습니다.')
@@ -27,16 +27,21 @@ test('Gmail uses system browser dispatch and honest registration status; direct 
     const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message))
     await page.getByTestId('settings-open').click();await page.getByTestId('settings-section-sources').click()
     await expect(page.getByTestId('gmail-connection-state')).toHaveText('Gmail 연결 안 됨')
-    await expect(page.getByTestId('gmail-registration-missing')).toBeVisible()
+    await expect(page.getByTestId('gmail-connect')).toBeEnabled()
+    await expect(page.getByTestId('gmail-login-steps')).toContainText('받은편지함이 보이면 그 창을 닫습니다')
+    await expect(page.getByTestId('gmail-open-browser')).toHaveCount(0)
+    await expect(page.getByTestId('gmail-import-client')).toHaveCount(0)
+    await expect(page.getByTestId('gmail-registration-missing')).toHaveCount(0)
+    await expect(page.getByTestId('gmail-settings')).not.toContainText('OAuth')
+    await app.evaluate(({ipcMain})=>{
+      ipcMain.removeHandler('gmail:connect');ipcMain.handle('gmail:connect',()=>{(globalThis as any).__gmailLoginRequested=true;return {method:'browser',configured:true,browserAvailable:true,connected:false,connecting:true,browserLoginOpen:true,storageAvailable:true,needsLogin:false,message:'로그인 창에서 로그인하고 창을 닫아 주세요.'}})
+      ipcMain.removeHandler('gmail:status');ipcMain.handle('gmail:status',()=>({method:'browser',configured:true,browserAvailable:true,connected:false,connecting:!!(globalThis as any).__gmailLoginRequested,browserLoginOpen:!!(globalThis as any).__gmailLoginRequested,storageAvailable:true,needsLogin:false,message:'로그인 창에서 로그인하고 창을 닫아 주세요.'}))
+    })
+    await page.getByTestId('gmail-connect').click()
+    await expect(page.getByTestId('gmail-connection-state')).toHaveText('Google 로그인 대기 중')
     await expect(page.getByTestId('gmail-connect')).toBeDisabled()
-    await page.getByTestId('gmail-open-browser').click()
-    expect(await app.evaluate(()=>(globalThis as any).__externalURLs)).toEqual(['https://mail.google.com/'])
-    expect(await page.evaluate(()=>Object.keys(window.yogurt.organizer.gmail))).not.toContain('connectBrowser')
-    await expect(page.getByTestId('gmail-import-client')).not.toBeVisible()
-    await page.getByTestId('gmail-advanced').locator('summary').click()
-    await expect(page.getByTestId('gmail-connect')).toBeDisabled()
-    await expect(page.getByTestId('gmail-advanced')).toContainText('직접 등록한 Google Desktop OAuth 앱')
-    await page.getByTestId('gmail-advanced').locator('summary').click()
+    expect(await app.evaluate(()=>(globalThis as any).__externalURLs)).toEqual([])
+    await app.evaluate(()=>{(globalThis as any).__gmailLoginRequested=false})
     await page.screenshot({path:test.info().outputPath('gmail-settings.png')})
     await page.getByTestId('settings-section-organizing').click()
     await expect(page.getByLabel('도표 사용')).toHaveValue('sections')
