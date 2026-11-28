@@ -1,6 +1,6 @@
 import { publicText,webPlain } from './publicWeb'
 import { localVaultPath,localVaultEvidence } from './localSources'
-import type { GmailConnector } from './gmail'
+import type { MailReader } from './gmailAccess'
 import type { ConnectorStatus, Evidence, RecordIssue } from '../../shared/organizer'
 import { localMcpConfigs, mcpText, ReadOnlyMcp, type McpTool } from './mcpClient'
 
@@ -118,7 +118,7 @@ function searchArgs(tool: McpTool, query: string): Record<string, unknown> {
   if (!key) throw new Error('지원하는 Gmail 검색 입력이 없습니다.')
   return { [key]: query, ...('maxResults' in props ? { maxResults: 3 } : {}), ...('max_results' in props ? { max_results: 3 } : {}), ...('user_id' in props ? { user_id: 'me' } : {}) }
 }
-export async function mailEvidence(issues: RecordIssue[], startedAt: number, signal?: AbortSignal, gmail?: GmailConnector): Promise<EvidenceLookup> {
+export async function mailEvidence(issues: RecordIssue[], startedAt: number, signal?: AbortSignal, gmail?: MailReader): Promise<EvidenceLookup> {
   const config = Object.entries(localMcpConfigs()).find(([k]) => /gmail|google.?workspace/i.test(k))?.[1]
   const evidence: Evidence[] = [], log: string[] = []
   const status: ConnectorStatus = { provider: 'mail', connected: false, detail: '이 컴퓨터에 Gmail 읽기 연결이 없어 건너뛰었습니다.' }

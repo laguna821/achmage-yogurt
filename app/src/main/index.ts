@@ -915,6 +915,7 @@ app.whenReady().then(async () => {
       if (recording) stopMeeting(recording.id)
       // Music, recorder files and transcription still receive the same bounded graceful shutdown.
       await Promise.all([media.resume(), settleRecording().then(() => settleTranscription())])
+      await organizerHost?.gmail.shutdown()
       allowQuit = true
       finishQuit()
     })().catch((err) => console.error('quit was cancelled because saving or shutdown failed', err)).finally(() => {

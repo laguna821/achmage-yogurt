@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { Organizer } from './index'
-import { GmailConnector } from './gmail'
+import { GmailAccess } from './gmailAccess'
 import { selectedMailEvidence } from './selectedMail'
 import { secureGmailCodec } from './gmailStorage'
 import { importMaterial } from './runtime'
@@ -16,7 +16,7 @@ export function createOrganizerHost(profile: string, skillDir: string, known: (i
   ipcMain.handle('sources:vault', () => localVaultPath() || '')
   ipcMain.handle('sources:choose-vault', async () => { const r = await dialog.showOpenDialog({title:'맥락 자료를 찾을 볼트 폴더',properties:['openDirectory']}); if (!r.canceled) updateSettings(join(profile,'settings.json'),{vaultPath:r.filePaths[0]}); return localVaultPath() || '' })
   ipcMain.handle('sources:clear-vault', () => { updateSettings(join(profile,'settings.json'),{vaultPath:undefined}); return '' })
-  const gmail = new GmailConnector(join(profile, 'gmail'), secureGmailCodec(safeStorage))
+  const gmail = new GmailAccess(profile, secureGmailCodec(safeStorage))
   const organizer = new Organizer(join(profile, 'organizer'), skillDir, changed, gmail)
   const check = (id: unknown) => { if (!known(id)) throw new Error('기록을 찾지 못했습니다.'); return id }
   const importPaths = async (id: string, paths: string[]) => {
@@ -57,6 +57,13 @@ export function createOrganizerHost(profile: string, skillDir: string, known: (i
     return gmail.status()
   })
   ipcMain.handle('gmail:connect', () => gmail.connect(url => shell.openExternal(url)))
+  ipcMain.handle('gmail:browser-connect', () => gmail.connectBrowser())
+  ipcMain.handle('gmail:browser-verify', () => gmail.verifyBrowser())
+  ipcMain.handle('gmail:choose-browser', async () => {
+    const result = await dialog.showOpenDialog({ title: 'Chrome 또는 Edge 실행 파일 선택', properties: ['openFile'] })
+    if (!result.canceled) gmail.browser.choose(result.filePaths[0])
+    return gmail.status()
+  })
   ipcMain.handle('gmail:disconnect', () => gmail.disconnect())
   ipcMain.handle('gmail:guide', () => shell.openExternal('https://developers.google.com/identity/protocols/oauth2/native-app'))
   ipcMain.handle('gmail:open-browser', () => shell.openExternal('https://mail.google.com/'))

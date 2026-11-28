@@ -7,7 +7,7 @@ import type { Llm, PromptInput } from '../notes/enhance'
 import { writeTranscriptRecord, completeRecordPass, cleanRecord } from '../notes/transcriptRecord'
 import { connectorOverview, vaultEvidence, mailEvidence, webEvidence, suppliedLinks } from './evidence'
 import { sha, TranscriptRuntime } from './runtime'
-import type { GmailConnector } from './gmail'
+import type { MailReader } from './gmailAccess'
 
 const KINDS = new Set(['auto', 'meeting', 'lecture', 'colloquium', 'seminar', 'conversation', 'other', 'own-lecture', 'interview'])
 const string = (x: unknown, max = 1000) => typeof x === 'string' ? x.trim().slice(0, max) : ''
@@ -52,7 +52,7 @@ export class Organizer {
   private busy = new Set<string>()
   private runtime: TranscriptRuntime
   get running() { return this.busy.size > 0 }
-  constructor(private root: string, skillDir: string, private changed: (s: OrganizerState) => void, private gmail?: GmailConnector) { this.runtime = new TranscriptRuntime(skillDir) }
+  constructor(private root: string, skillDir: string, private changed: (s: OrganizerState) => void, private gmail?: MailReader) { this.runtime = new TranscriptRuntime(skillDir) }
   private dir(id: string) { if (!/^[a-zA-Z0-9_-]{1,100}$/.test(id)) throw new Error('잘못된 기록입니다.'); return join(this.root, id) }
   get(id: string): OrganizerState {
     if (!this.states.has(id)) {

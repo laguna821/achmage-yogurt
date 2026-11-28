@@ -56,7 +56,7 @@ export type YogurtApi = {
     mailSearch(id: string, query: string): Promise<import('./organizer').OrganizerState>
     pasteMail(id: string, mail: import('./gmail').SelectedMail): Promise<import('./organizer').OrganizerState>
     onChange(cb: (state: import('./organizer').OrganizerState) => void): () => void
-    gmail: {status(): Promise<import('./gmail').GmailStatus>; importClient(): Promise<import('./gmail').GmailStatus>; connect(): Promise<import('./gmail').GmailStatus>; disconnect(): Promise<import('./gmail').GmailStatus>; guide(): Promise<void>; openBrowser(): Promise<void>; manageAccess(): Promise<void>}
+    gmail: {connectBrowser(): Promise<import('./gmail').GmailStatus>; verifyBrowser(): Promise<import('./gmail').GmailStatus>; chooseBrowser(): Promise<import('./gmail').GmailStatus>; status(): Promise<import('./gmail').GmailStatus>; importClient(): Promise<import('./gmail').GmailStatus>; connect(): Promise<import('./gmail').GmailStatus>; disconnect(): Promise<import('./gmail').GmailStatus>; guide(): Promise<void>; openBrowser(): Promise<void>; manageAccess(): Promise<void>}
   }
   subscription: {
     connect(): Promise<import('./subscription').SubscriptionCheck>

@@ -30,7 +30,7 @@ const api: YogurtApi = {
     mailSearch: (id, query) => ipcRenderer.invoke('organizer:mail-search', id, query),
     pasteMail: (id, mail) => ipcRenderer.invoke('organizer:mail-paste', id, mail),
     onChange: cb => { const on = (_e: unknown, state: import('../shared/organizer').OrganizerState) => cb(state); ipcRenderer.on('organizer:changed', on); return () => { ipcRenderer.removeListener('organizer:changed', on) } },
-    gmail: {status: () => ipcRenderer.invoke('gmail:status'), importClient: () => ipcRenderer.invoke('gmail:import-client'), connect: () => ipcRenderer.invoke('gmail:connect'), disconnect: () => ipcRenderer.invoke('gmail:disconnect'), guide: () => ipcRenderer.invoke('gmail:guide'), openBrowser: () => ipcRenderer.invoke('gmail:open-browser'), manageAccess: () => ipcRenderer.invoke('gmail:manage-access')},
+    gmail: {connectBrowser: () => ipcRenderer.invoke('gmail:browser-connect'), verifyBrowser: () => ipcRenderer.invoke('gmail:browser-verify'), chooseBrowser: () => ipcRenderer.invoke('gmail:choose-browser'), status: () => ipcRenderer.invoke('gmail:status'), importClient: () => ipcRenderer.invoke('gmail:import-client'), connect: () => ipcRenderer.invoke('gmail:connect'), disconnect: () => ipcRenderer.invoke('gmail:disconnect'), guide: () => ipcRenderer.invoke('gmail:guide'), openBrowser: () => ipcRenderer.invoke('gmail:open-browser'), manageAccess: () => ipcRenderer.invoke('gmail:manage-access')},
   },
   subscription: {
     connect: () => ipcRenderer.invoke('subscription:connect'),
