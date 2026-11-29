@@ -637,5 +637,8 @@
   "Dock only": "Dock만",
   "Summary language": "요약 언어",
   "Same as the meeting": "회의와 동일",
-  "Used for new summaries and when you write them again.": "새 요약과 다시 작성하는 요약에 사용됩니다."
+  "Used for new summaries and when you write them again.": "새 요약과 다시 작성하는 요약에 사용됩니다.",
+  "Korean": "한국어",
+  "Skip language detection": "언어 감지 생략",
+  "Choose Korean or English to skip language detection. Use Multi-language to detect automatically.": "한국어·영어를 선택하면 언어 감지를 생략합니다. 여러 언어는 자동으로 감지합니다."
 }

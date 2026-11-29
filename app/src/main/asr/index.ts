@@ -21,6 +21,7 @@ import type { Chunk } from './chunker'
 type Session = { complete?: () => boolean; pipeline: Pipeline | null; priorLines: Set<number>; done?: Promise<void>; store?: SessionStore; refresh?: (id: string) => void
   /** a saved recording that could not be read to the end (transcribeRecorded): the meeting keeps waiting */
   failed?: boolean
+  fileStats?: { chunks: number; inputMs: number; inferenceMs: number; failures: number }
   /** Apple's speech listens in this locale for the meeting (null: whisper only); off once whisper hears another language */
   speech?: string | null }
 
@@ -212,10 +213,22 @@ export function hookTranscription(p: {
         setTimeout(() => warnOnce('no-speech-model'), NO_MODEL_NOTE_DELAY_MS)
       }
     }
+    const fileStats = later ? { chunks: 0, inputMs: 0, inferenceMs: 0, failures: 0 } : undefined
+    if (transcribe && fileStats) {
+      const run = transcribe
+      transcribe = async (c, options) => {
+        const started = performance.now()
+        fileStats.chunks++; fileStats.inputMs += c.samples.length / 16
+        try { return await run(c, options) }
+        catch (e) { fileStats.failures++; throw e }
+        finally { fileStats.inferenceMs += performance.now() - started }
+      }
+    }
     const s: Session = {
+      fileStats,
       complete: () => !!transcribe && !pendingBefore && !saveFailed && !warned.has('transcribe-failed') && !s.failed,
       store: p.store, refresh: p.refresh, speech: speechLocaleFor(id), priorLines: new Set(p.store.segments?.(id).map((s) => s.id) ?? []),
-      pipeline: transcribe ? createPipeline({ meetingId: id, transcribe, save: (segs) => {
+      pipeline: transcribe ? createPipeline({ meetingId: id, fileMode: later, transcribe, save: (segs) => {
         try { p.store.addSegments(segs) } catch (e) { saveFailed = true; throw e }
         if (segs.some(s => s.hidden)) p.refresh?.(id)
       }, emit: p.send, emitPartial: p.sendPartial, holdMs: p.holdMs, extraWaitMs: p.extraWaitMs, onWarn: warnOnce,
@@ -236,9 +249,11 @@ export function hookTranscription(p: {
     // no live view to keep up with: only the saved lines
     pipe.setQuickReads(false)
     let ms = 0
+    const started = performance.now()
     try { ms = await feedRecording({ tracks, push: (t, at, x) => pipe.push(t, at, x), backlogMs: () => pipe.backlogMs(), stopped }) } catch (e) { s.failed = true; console.error('reading a saved recording failed', id, e) }
     if (stopped?.()) s.failed = true
     await finishSession(id, s, undefined, p.store)
+    console.info('ASR file metrics', JSON.stringify({ meetingId: id, profile: 'file-28s-v1', spoken: spokenNow(), audioMs: ms, elapsedMs: Math.round(performance.now() - started), ...s.fileStats, complete: !s.failed && !!s.complete?.() }))
     console.log(`ASR transcribed ${Math.round(ms / 1000)} s of a saved recording${s.failed ? ', not all of it' : ''}`)
     return !s.failed
   }

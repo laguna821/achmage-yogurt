@@ -53,7 +53,7 @@ type Opts = {
   onLanguage?: (track: Track, language: string, chars: number, locked: boolean) => void
   /** the meeting's names and companies (vocab.ts whisperPrompt), read for each chunk since people join during a call */
   prompt?: () => string
-  /** the language to tell whisper on every chunk (English only), read each time so a change counts from the next one; none: detect */
+  /** the language to tell whisper on every chunk (an explicit selection), read each time so a change counts from the next one; none: detect */
   language?: () => string | undefined
 }
 
@@ -130,7 +130,7 @@ export function createTranscriber(o: Opts): Transcribe {
     const had = locked[c.track]
     // a partial neither locks the language nor counts towards it: the finished line does
     if (opt?.partial) return (await call(c, had ?? 'auto', true)).lines
-    let r = await call(c, had ?? 'auto')
+    let r = await call(c, had ?? 'auto', false, !had)
     if (had && isGarbled(r.text)) {
       const open = await call(c, 'auto')
       // nothing in any language (VAD found no speech, or only made-up lines): the lock stays

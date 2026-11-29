@@ -5,7 +5,7 @@ import { WHISPER_LANGUAGES, type Spoken } from '../../../shared/spoken'
 import { t } from '../../../shared/i18n'
 
 /** the names shown on the chip and in Settings */
-export const spokenName = (s: Spoken): string => (s === 'en' ? t('English') : t('Multi-language'))
+export const spokenName = (s: Spoken): string => (s === 'en' ? t('English') : s === 'ko' ? t('Korean') : t('Multi-language'))
 
 /**
  * The spoken language under the note's bar, beside the mic, as a menu: English only (faster, nothing guessed) or
@@ -76,6 +76,10 @@ export function SpokenMenu() {
               <span className="text-xs text-muted">{t('Highest quality')}</span>
             </span>
             {tick(spoken === 'en')}
+          </button>
+          <button role="menuitemradio" aria-checked={spoken === 'ko'} data-testid="spoken-ko" onClick={() => choose('ko')} className={row}>
+            <span className="flex min-w-0 flex-col"><span>{t('Korean')}</span><span className="text-xs text-muted">{t('Skip language detection')}</span></span>
+            {tick(spoken === 'ko')}
           </button>
           <button role="menuitemradio" aria-checked={spoken === 'multi'} data-testid="spoken-multi" onClick={() => choose('multi')} className={row}>
             <span className="flex min-w-0 flex-col">

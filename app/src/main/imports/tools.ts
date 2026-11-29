@@ -18,8 +18,16 @@ export async function command(binary:string,args:string[],signal?:AbortSignal,on
     child.on('close',code=>code===0?resolve(out):reject(new Error(signal?.aborted?'작업을 중단했습니다.':err.trim()||'미디어 도구 실행에 실패했습니다.')))
   })
 }
-export async function* ffmpegDecode(file:string,signal?:AbortSignal):AsyncGenerator<Float32Array>{
-  const child=spawn(mediaTool('ffmpeg'),['-nostdin','-v','error','-protocol_whitelist','file,pipe','-i',file,'-f','f32le','-ac','1','-ar','16000','pipe:1'],{windowsHide:true,stdio:['ignore','pipe','pipe'],signal})
+export type AudioRange = { start?: number; end?: number }
+export function decodeArgs(file:string, range:AudioRange={}) {
+  const start=range.start??0
+  if(!Number.isFinite(start)||start<0||(range.end!==undefined&&(!Number.isFinite(range.end)||range.end<=start)))throw new Error('오디오 구간을 확인하세요.')
+  return ['-nostdin','-v','error','-protocol_whitelist','file,pipe','-i',file,
+    ...(start?['-ss',String(start)]:[]),...(range.end!==undefined?['-t',String(range.end-start)]:[]),
+    '-map','0:a:0','-vn','-f','f32le','-ac','1','-ar','16000','pipe:1']
+}
+export async function* ffmpegDecode(file:string,signal?:AbortSignal,range:AudioRange={}):AsyncGenerator<Float32Array>{
+  const child=spawn(mediaTool('ffmpeg'),decodeArgs(file,range),{windowsHide:true,stdio:['ignore','pipe','pipe'],signal})
   let error='',rest:Buffer=Buffer.alloc(0),failure:Error|undefined
   child.on('error',e=>{failure=e});child.stderr.on('data',(b:Buffer)=>{error=(error+b).slice(-1000)})
   const closed=new Promise<number|null>(r=>child.on('close',r))

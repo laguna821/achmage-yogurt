@@ -4,7 +4,7 @@ import { Languages } from 'lucide-react'
 import { SPOKEN, type Spoken } from '../../../shared/spoken'
 import { t } from '../../../shared/i18n'
 
-const label = (s: Spoken) => (s === 'en' ? t('English only') : t('Multi-language'))
+const label = (s: Spoken) => (s === 'en' ? t('English only') : s === 'ko' ? t('Korean') : t('Multi-language'))
 
 /** Settings → Language: the language people speak in meetings, the same choice as the picker under a note */
 export function SpokenSetting() {
@@ -25,7 +25,7 @@ export function SpokenSetting() {
       <span className="settings-permission-icon"><Languages size={17} strokeWidth={1.75} aria-hidden="true" /></span>
       <div className="settings-row-copy">
         <p className="settings-label">{t('Spoken language')}</p>
-        <p className="settings-description">{t('English only is faster and more accurate. Pick Multi-language for meetings in other languages.')}</p>
+        <p className="settings-description">{t('Choose Korean or English to skip language detection. Use Multi-language to detect automatically.')}</p>
       </div>
       <div role="radiogroup" aria-label={t('Spoken language')} onKeyDown={arrows} className="settings-spoken">
         {SPOKEN.map((v) => (

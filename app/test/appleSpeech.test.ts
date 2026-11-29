@@ -45,6 +45,12 @@ describe('which locale it listens in', () => {
 })
 
 describe('the spoken language picked in Yogurt', () => {
+  it('Korean uses only an installed Korean locale, regardless of last meeting language', () => {
+    expect(wantedSpeechLocale({ spoken: 'ko', supported: ['en-US', 'ko-KR'], last: 'english', ui: 'en-US' })).toBe('ko-KR')
+    expect(wantedSpeechLocale({ spoken: 'ko', supported: ['en-US'], ui: 'ko-KR' })).toBeNull()
+    expect(speechFits('ko', 'en-US')).toBe(false)
+    expect(speechFits('ko', 'ko-KR')).toBe(true)
+  })
   const supported = ['en-US', 'en-GB', 'en-AU', 'es-ES', 'de-DE']
   it('English only listens in English whatever the last meeting was, in the region of the interface when it is English', () => {
     expect(wantedSpeechLocale({ spoken: 'en', supported, last: 'spanish', ui: 'en-GB' })).toBe('en-GB')

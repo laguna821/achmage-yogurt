@@ -10,6 +10,7 @@ describe('the spoken language setting', () => {
     expect(spokenOf(undefined)).toBe('en')
     expect(spokenOf('en')).toBe('en')
     expect(spokenOf('multi')).toBe('multi')
+    expect(spokenOf('ko')).toBe('ko')
     expect(spokenOf('klingon')).toBe('en')
     expect(spokenSetting({})).toBe('en')
     expect(spokenSetting({ spoken: 'multi' })).toBe('multi')
@@ -23,6 +24,7 @@ describe('the spoken language setting', () => {
   })
   it('whisper is told English for English only, and left to detect for Multi-language', () => {
     expect(whisperLanguage('en')).toBe('en')
+    expect(whisperLanguage('ko')).toBe('ko')
     expect(whisperLanguage('multi')).toBeUndefined()
   })
 })

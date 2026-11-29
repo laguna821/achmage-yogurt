@@ -63,6 +63,9 @@ test('the spoken language picker: English only by default, Multi-language for th
     // English only is the default, so it is not written down
     await expect.poll(() => saved(a.userData)).toBeUndefined()
     await page.getByTestId('settings-spoken-en').press('ArrowRight')
+    await expect(page.getByTestId('settings-spoken-ko')).toHaveAttribute('aria-checked', 'true')
+    await expect.poll(() => saved(a.userData)).toBe('ko')
+    await page.getByTestId('settings-spoken-ko').press('ArrowRight')
     await expect(page.getByTestId('settings-spoken-multi')).toHaveAttribute('aria-checked', 'true')
     await expect.poll(focused).toBe('settings-spoken-multi')
     await expect.poll(() => saved(a.userData)).toBe('multi')
@@ -75,5 +78,22 @@ test('the spoken language picker: English only by default, Multi-language for th
     await expect(b.page.getByTestId('spoken-name')).toHaveText('Multi-language')
     await expect.poll(async () => (await languages(b.app)).length, { timeout: 30_000 }).toBeGreaterThan(0)
     expect(new Set(await languages(b.app))).toEqual(new Set(['auto']))
+  } finally { await b.app.close() }
+})
+
+
+test('Korean persists across restart and skips detection for the next recording', async () => {
+  const a = await launch()
+  try {
+    await a.page.getByTestId('settings-open').click()
+    await a.page.getByTestId('settings-spoken-ko').click()
+    await expect.poll(() => saved(a.userData)).toBe('ko')
+  } finally { await a.app.close() }
+  const b = await launch(a.userData)
+  try {
+    await b.page.getByRole('button', { name: 'Start recording', exact: true }).click()
+    await expect(b.page.getByTestId('spoken-name')).toHaveText('Korean')
+    await expect.poll(async () => (await languages(b.app)).length, { timeout: 30_000 }).toBeGreaterThan(0)
+    expect(new Set(await languages(b.app))).toEqual(new Set(['ko']))
   } finally { await b.app.close() }
 })

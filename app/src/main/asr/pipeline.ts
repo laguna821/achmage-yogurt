@@ -3,6 +3,7 @@ import type { Track, TranscribeWarn } from '../capture'
 import type { TranscriptPartial } from '../../shared/types'
 import { afterFinal, joinWords, replaceWords, wordsOf, type Heard, type LiveWord } from '../../shared/liveWords'
 import { chunker, type Chunk } from './chunker'
+import { fileChunker } from './fileChunker'
 import { echoConfidence, isVerbatimCopy, type EchoCheck } from './echo'
 import { EchoDetector } from './echoDetect'
 import type { Line, Transcribe } from './transcribe'
@@ -22,6 +23,7 @@ export const MAX_QUEUED_MS = 3 * 60_000
  */
 export function createPipeline(p: {
   meetingId: string
+  fileMode?: boolean
   transcribe: Transcribe
   save: (segs: Out[]) => void
   emit: (seg: Out) => void
@@ -193,7 +195,7 @@ export function createPipeline(p: {
       .catch((e) => console.warn(`a quick reading of a ${t} chunk failed`, e))
       .finally(() => { lastPartialMs = Date.now() - t0; running[t] = false; pump(t) })
   }
-  const cut = chunker(queue, p.emitPartial ? partial : undefined)
+  const cut = p.fileMode ? fileChunker(queue) : chunker(queue, p.emitPartial ? partial : undefined)
   let finishing: Promise<void> | undefined
 
   return {

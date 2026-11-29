@@ -167,7 +167,7 @@ export class ImportManager {
       const prior=this.d.store.segments(id)
       if(prior.length){writeFileSync(join(dir,`partial-transcript-${Date.now()}.json`),JSON.stringify(prior),{mode:0o600});this.d.store.deleteSegments(prior.map(s=>s.id))}
       this.save(j,'transcribing','로컬 음성 모델로 전사하고 있습니다. 완료된 구간은 기록에서 확인할 수 있습니다.')
-      const done=await this.d.transcribe(id,{them:ffmpegDecode(join(dir,'them.ogg'),signal)},()=>signal.aborted||this.d.recording())
+      const done=await this.d.transcribe(id,{them:ffmpegDecode(audio,signal,j.url?{start:j.start,end:j.end}:{})},()=>signal.aborted||this.d.recording())
       if(signal.aborted)throw new Error('전사를 중단했습니다. 완료된 구간은 보존했습니다.')
       if(!done||this.d.store.meeting(id)?.transcriptionPending){this.save(j,'interrupted','전사가 중단됐습니다. 원본과 부분 전사를 보존했습니다. 다시 시작하면 부분 전사를 별도 보관하고 전체를 전사합니다.');return}
       if(!this.d.store.segments(id).some(s=>s.text.trim()))throw new Error('음성은 저장됐지만 인식된 발화가 없습니다. 선택 구간과 오디오를 확인한 뒤 다시 시작하세요.')

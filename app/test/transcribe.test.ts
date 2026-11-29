@@ -123,6 +123,20 @@ describe('transcribe', () => {
     expect(s.seen.map((x) => x.fields.language)).toEqual(['auto', 'auto', 'english'])
   })
 
+  it('skips redundant language detection after Korean locks, and still re-detects a garbled chunk', async () => {
+    const s = await stub([say('오늘 회의 내용을 검토합니다', 'korean'), say('다음 연구 과제를 논의합니다', 'korean'), {segments:[]}, say('We changed language', 'english')])
+    const tr = createTranscriber({ url: async () => s.url })
+    await tr(chunk('them', 0)); await tr(chunk('them', 3000)); await tr(chunk('them', 6000))
+    expect(s.seen.map(x => x.fields.no_language_probabilities)).toEqual([undefined, 'true', 'true', undefined])
+    expect(s.seen.map(x => x.fields.language)).toEqual(['auto', 'korean', 'korean', 'auto'])
+  })
+  it('sends explicit Korean without language detection', async () => {
+    const s = await stub([say('AI 모델을 검토합니다', 'korean')])
+    const tr = createTranscriber({ url: async () => s.url, language: () => 'ko' })
+    expect((await tr(chunk('them', 0)))[0].text).toBe('AI 모델을 검토합니다')
+    expect(s.seen[0].fields).toMatchObject({ language: 'ko', no_language_probabilities: 'true' })
+  })
+
   it('looks again, with the language left open, when a locked track comes back empty', async () => {
     const s = await stub([say('Buenos días a todos', 'spanish'), { language: 'spanish', segments: [] }, say('Now in English please', 'english')])
     const tr = createTranscriber({ url: async () => s.url })
