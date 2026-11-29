@@ -38,6 +38,9 @@ if(!/^[a-f0-9]{64}$/.test(pySha||''))throw new Error('CPython release asset is m
 const archive=join(staging,asset.name);await download(asset.browser_download_url,archive,pySha)
 if(!existsSync(join(root,'resources/python',win?'python.exe':'bin/python3'))){run('tar',['-xzf',archive,'-C',join(root,'resources')])}
 records.push({name:'python',source:asset.browser_download_url,sha256:pySha})
+// Install the pinned CPU acoustic helper into this target's bundled runtime.
+const bundledPython=join(root,'resources/python',win?'python.exe':'bin/python3')
+run(bundledPython,[join(root,'scripts/prepare-audio.py'),'--python',bundledPython])
 // Ship the official native Codex client; it owns login and its credentials on each machine.
 const prefix=join(staging,'codex')
 if(!existsSync(join(prefix,'node_modules/@openai/codex'))){run(win?'npm.cmd':'npm',['install','--prefix',prefix,'--no-audit','--no-fund','@openai/codex@0.171.0'],{shell:win})}

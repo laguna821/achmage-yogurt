@@ -61,3 +61,7 @@ app/.tool-staging/
 
 # Generated standalone mobile test bundle
 app/mobile-lab-dist/
+
+# Acoustic analysis models are prepared with scripts/prepare-audio.py
+app/resources/audio/*.onnx
+app/resources/audio/__pycache__/

@@ -1,3 +1,5 @@
+import { readAudioReview } from '../asr/audioReview'
+import type { FileRequest } from '../asr/fileProcessor'
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { createHash,randomUUID } from 'node:crypto'
 import { createReadStream,existsSync,mkdirSync,readFileSync,readdirSync,renameSync,statSync,writeFileSync } from 'node:fs'
@@ -24,7 +26,7 @@ export function describeFile(path:string):ImportFile {
   if(!MEDIA_EXTS.includes(ext)&&!TRANSCRIPT_EXTS.includes(ext))throw new Error('지원하지 않는 파일 형식: '+ext)
   return {path,name:basename(path),bytes:stat.size,kind:MEDIA_EXTS.includes(ext)?'media':'transcript'}
 }
-type Deps={completed?:(id:string,options?:VideoOptions)=>void;root:string;store:Store;window:()=>BrowserWindow|undefined;changed:()=>void;available:()=>boolean;recording:()=>boolean;transcribe:(id:string,tracks:{them:AsyncIterable<Float32Array>},stop:()=>boolean)=>Promise<boolean>}
+type Deps={transcribeFile?:(request:FileRequest)=>Promise<boolean>;completed?:(id:string,options?:VideoOptions,autoOrganize?:boolean)=>void;root:string;store:Store;window:()=>BrowserWindow|undefined;changed:()=>void;available:()=>boolean;recording:()=>boolean;transcribe:(id:string,tracks:{them:AsyncIterable<Float32Array>},stop:()=>boolean)=>Promise<boolean>}
 export class ImportManager {
   private tasks=new Map<string,{abort:AbortController;promise:Promise<unknown>}>();
   private jobs=new Map<string,ImportJob>();private current?:{id:string;abort:AbortController};private scheduled=false
@@ -52,7 +54,7 @@ export class ImportManager {
     const start=Number(raw.start||0),end=raw.end==null||raw.end===0?undefined:Number(raw.end)
     if(!Number.isFinite(start)||start<0||end!==undefined&&(!Number.isFinite(end)||end<=start))throw new Error('영상 구간의 시작/종료 초를 확인하세요.')
     const externalSource=raw.externalSource?.provider==='plaud'&&typeof raw.externalSource.id==='string'&&/^[a-zA-Z0-9_-]{1,160}$/.test(raw.externalSource.id)?{provider:'plaud' as const,id:raw.externalSource.id}:undefined
-    const j:ImportJob={externalSource,video:url&&raw.video?videoOptions(raw.video):undefined,id:randomUUID(),title:typeof raw.title==='string'&&raw.title.trim()?raw.title.trim().slice(0,200):files[0]?.name.replace(/\.[^.]+$/,'')||'YouTube 영상',files,url,caption:!!raw.caption,start,end,stage:'queued',message:'가져오기를 기다리고 있습니다.',createdAt:Date.now(),updatedAt:Date.now()}
+    const j:ImportJob={autoOrganize:raw.autoOrganize===true,externalSource,video:url&&raw.video?videoOptions(raw.video):undefined,id:randomUUID(),title:typeof raw.title==='string'&&raw.title.trim()?raw.title.trim().slice(0,200):files[0]?.name.replace(/\.[^.]+$/,'')||'YouTube 영상',files,url,caption:!!raw.caption,start,end,stage:'queued',message:'가져오기를 기다리고 있습니다.',createdAt:Date.now(),updatedAt:Date.now()}
     this.save(j,'queued',j.message);if(!immediate)this.kick();return structuredClone(j)
   }
   cancel(id:string){const j=this.jobs.get(id);if(!j)return;this.tasks.get(id)?.abort.abort();if(this.current?.id===id)this.current.abort.abort();if(j.stage!=='done')this.save(j,'cancelled','작업을 중단했습니다. 원본과 완료된 단계는 남아 있습니다.')}
@@ -135,15 +137,18 @@ export class ImportManager {
       j.transcriptSource=transcript?'youtube-captions':'local-asr';j.captionLanguage=downloaded.track?.language;j.captionAutomatic=downloaded.track?.automatic
       for(const path of [audio,transcript].filter((p):p is string=>!!p))if(!j.assets.some(a=>a.name===basename(path)))j.assets.push({name:basename(path),bytes:statSync(path).size,sha256:await hashFile(path)})
     }
+    const acousticFile=!!audio&&!transcript&&!!this.d.transcribeFile
+    const ensurePlayback=async()=>{
+      if(!audio||existsSync(join(dir,'them.ogg')))return
+      const temp=join(dir,'them.import.ogg'),section=j.url?[...(j.start?['-ss',String(j.start)]:[]),...(j.end?['-t',String(j.end-(j.start||0))]:[])]:[]
+      await command(mediaTool('ffmpeg'),['-nostdin','-y','-v','error','-protocol_whitelist','file,pipe',...section,'-i',audio,'-map','0:a:0','-vn','-ac','1','-c:a','libopus','-b:a','64k',temp],signal);renameSync(temp,join(dir,'them.ogg'))
+    }
     let duration=0
     if(audio){
       const playback=join(dir,'them.ogg')
-      if(!existsSync(playback)){
-        this.save(j,'converting','재생과 전사를 위한 오디오를 준비하고 있습니다. 원본은 따로 보존됩니다.')
-        const temp=join(dir,'them.import.ogg'),section=j.url?[...(j.start?['-ss',String(j.start)]:[]),...(j.end?['-t',String(j.end-(j.start||0))]:[])]:[]
-        await command(mediaTool('ffmpeg'),['-nostdin','-y','-v','error','-protocol_whitelist','file,pipe',...section,'-i',audio,'-map','0:a:0','-vn','-ac','1','-c:a','libopus','-b:a','64k',temp],signal);renameSync(temp,playback)
-      }
-      duration=Number((await command(mediaTool('ffprobe'),['-v','error','-show_entries','format=duration','-of','default=nw=1:nk=1',playback],signal)).trim())*1000
+      if(!acousticFile){this.save(j,'converting','재생 오디오를 준비하고 있습니다. 원본은 따로 보존됩니다.');await ensurePlayback()}
+      duration=Number((await command(mediaTool('ffprobe'),['-v','error','-show_entries','format=duration','-of','default=nw=1:nk=1',acousticFile?audio:playback],signal)).trim())*1000
+      if(acousticFile&&j.url)duration=Math.min(duration,j.end?j.end*1000:Infinity)-(j.start||0)*1000
       if(!Number.isFinite(duration)||duration<=0)throw new Error('오디오 길이를 확인하지 못했습니다.')
     }
     if(signal.aborted||!this.usable(j))throw new Error('작업을 중단했습니다.')
@@ -165,24 +170,26 @@ export class ImportManager {
     }else if(audio){
       if(!this.d.available()){this.save(j,'waiting','전사 모델 준비 또는 현재 녹음 종료를 기다립니다. 원본과 변환 오디오는 저장됐습니다.');return}
       const prior=this.d.store.segments(id)
-      if(prior.length){writeFileSync(join(dir,`partial-transcript-${Date.now()}.json`),JSON.stringify(prior),{mode:0o600});this.d.store.deleteSegments(prior.map(s=>s.id))}
+      if(prior.length&&(!acousticFile||!existsSync(join(dir,'audio-pipeline','manifest.json')))){writeFileSync(join(dir,`partial-transcript-${Date.now()}.json`),JSON.stringify(prior),{mode:0o600});this.d.store.deleteSegments(prior.map(s=>s.id))}
       this.save(j,'transcribing','로컬 음성 모델로 전사하고 있습니다. 완료된 구간은 기록에서 확인할 수 있습니다.')
-      const done=await this.d.transcribe(id,{them:ffmpegDecode(audio,signal,j.url?{start:j.start,end:j.end}:{})},()=>signal.aborted||this.d.recording())
+      const done=acousticFile?await this.d.transcribeFile!({id,file:audio,range:j.url?{start:j.start,end:j.end}:{},signal,progress:message=>{if(!signal.aborted&&this.usable(j))this.save(j,'transcribing',message)}}):await this.d.transcribe(id,{them:ffmpegDecode(audio,signal,j.url?{start:j.start,end:j.end}:{})},()=>signal.aborted||this.d.recording())
       if(signal.aborted)throw new Error('전사를 중단했습니다. 완료된 구간은 보존했습니다.')
-      if(!done||this.d.store.meeting(id)?.transcriptionPending){this.save(j,'interrupted','전사가 중단됐습니다. 원본과 부분 전사를 보존했습니다. 다시 시작하면 부분 전사를 별도 보관하고 전체를 전사합니다.');return}
+      if(!done||this.d.store.meeting(id)?.transcriptionPending){this.save(j,'interrupted','전사가 중단됐습니다. 원본과 부분 전사를 보존했습니다. 다시 시작하면 완료된 구간을 재사용합니다.');return}
       if(!this.d.store.segments(id).some(s=>s.text.trim()))throw new Error('음성은 저장됐지만 인식된 발화가 없습니다. 선택 구간과 오디오를 확인한 뒤 다시 시작하세요.')
     }
     if(signal.aborted)throw new Error('작업을 중단했습니다.')
+    if(acousticFile){this.save(j,'converting','전사가 끝났습니다. 원음 재생 파일을 마무리하고 있습니다.');await ensurePlayback()}
     saveSource()
     j.durationMs=Math.round(duration)
     this.d.store.updateMeeting(id,{durationMs:j.durationMs,endedAt:(this.d.store.meeting(id)?.startedAt||Date.now())+j.durationMs})
     if(!j.captionFallback)delete j.errorDetail
-    this.save(j,'done',transcript?'기존 전사를 가져왔습니다. 기록을 열어 맥락 자료를 넣고 정리를 시작하세요.':j.captionFallback?'자막을 가져오지 못해 로컬 음성 전사를 완료했습니다. 기록을 열어 정리를 시작하세요.':'전사가 끝났습니다. 기록을 열어 맥락 자료를 넣고 정리를 시작하세요.')
-    this.d.completed?.(id,j.video)
+    this.save(j,'done',j.autoOrganize?'전사가 끝났습니다. 설정된 AI로 최종 정리를 시작합니다.':transcript?'기존 전사를 가져왔습니다. 기록을 열어 맥락 자료를 넣고 정리를 시작하세요.':j.captionFallback?'자막을 가져오지 못해 로컬 음성 전사를 완료했습니다. 기록을 열어 정리를 시작하세요.':'전사가 끝났습니다. 기록을 열어 맥락 자료를 넣고 정리를 시작하세요.')
+    this.d.completed?.(id,j.video,j.autoOrganize)
   }
 }
 export function hookImports(d:Deps){
   const manager=new ImportManager(d)
+  ipcMain.handle('imports:audio-review',(_e,id:unknown)=>typeof id==='string'&&d.store.meeting(id)?readAudioReview(d.root,id):{exists:false,items:[],total:0,complete:false})
   ipcMain.handle('imports:info',(_e,id:unknown)=>importedTranscriptInfo(d.root,id))
   ipcMain.handle('imports:list',()=>manager.list())
   ipcMain.handle('imports:pick',async()=>{const opts={title:'음성·동영상 또는 전사 가져오기',properties:['openFile','multiSelections'] as ('openFile'|'multiSelections')[],filters:[{name:'음성·영상·전사',extensions:[...MEDIA_EXTS,...TRANSCRIPT_EXTS]}]};const w=d.window(),r=w?await dialog.showOpenDialog(w,opts):await dialog.showOpenDialog(opts);return r.canceled?[]:r.filePaths.map(describeFile)})

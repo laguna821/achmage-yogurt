@@ -51,6 +51,10 @@ const yt=await release('yt-dlp/yt-dlp');tool(await asset(yt,win?'yt-dlp.exe':'yt
 const py=await release('astral-sh/python-build-standalone'),triple=win?'x86_64-pc-windows-msvc':'aarch64-apple-darwin'
 const pyName=py.assets.find(a=>a.name.startsWith('cpython-3.13.')&&a.name.includes(triple+'-install_only')&&a.name.endsWith('-install_only_stripped.tar.gz'))?.name
 run('tar',['-xzf',await asset(py,pyName),'-C',res])
+// Install target wheels into target CPython; never copy Linux site-packages or
+// execute a Windows/Mac Python binary on the build host.
+const hostPython=process.env.PYTHON_FOR_BUILD||join(root,'resources/python/bin/python3')
+run(hostPython,[join(root,'scripts/prepare-audio.py'),'--python',hostPython,'--resource-root',res,'--platform',platform])
 const codexName=`@openai/codex-${win?'win32-x64':'darwin-arm64'}`,codex=join(stage,'codex');mkdirSync(codex,{recursive:true})
 const packedResult=JSON.parse(execFileSync('npm',['pack','@openai/codex@0.171.0-'+(win?'win32-x64':'darwin-arm64'),'--pack-destination',cache,'--json'],{encoding:'utf8'}));const packed=Array.isArray(packedResult)?packedResult[0]:Object.values(packedResult)[0]
 run('tar',['-xzf',join(cache,packed.filename),'-C',codex]);const vendor=join(codex,'package/vendor'),trg=readdirSync(vendor)[0]
@@ -59,7 +63,7 @@ cpSync(join(root,'resources/pdf'),join(res,'pdf'),{recursive:true})
 writeFileSync(join(tools,'manifest.json'),JSON.stringify({platform,arch,preparedAt:new Date().toISOString(),upstreamNative:'v0.3.38',records},null,2)+'\n')
 if(!process.argv.includes('--prepare-only')){
   const {build,Platform,Arch}=require('electron-builder'),yaml=require('js-yaml'),config=yaml.load(readFileSync(join(root,'electron-builder.yml'),'utf8'))
-  config.afterPack=join(root,'scripts/linux-launcher.cjs');config.directories.buildResources=join(root,'build');config.directories.output=join(root,'dist');config.mac.icon=join(root,'build/icon.icns');config.win.icon=join(root,'build/icon.ico');process.chdir(root)
+  config.afterPack=join(root,'scripts/linux-launcher.cjs');config.directories.buildResources=join(root,'build');config.directories.output=process.env.YOGURT_RELEASE_DIR?resolve(process.env.YOGURT_RELEASE_DIR):join(root,'dist');config.mac.icon=join(root,'build/icon.icns');config.win.icon=join(root,'build/icon.ico');process.chdir(root)
   config.extraResources=config.extraResources.map(e=>({...e,from:existsSync(join(res,e.from.replace(/^resources\//,'')))?join(res,e.from.replace(/^resources\//,'')):join(root,e.from)}))
   if(win)config.win.extraResources=config.win.extraResources.map(e=>({...e,from:e.from==='resources'?join(root,'resources'):join(res,e.from.replace(/^resources\//,''))}))
   // Linux cannot re-sign a changed Mach-O; leave Electron's stock binary untouched.

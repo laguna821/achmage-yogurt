@@ -61,7 +61,7 @@ import { isId, text } from './ipcArgs'
 import { hookMics } from './mics'
 import { activeCapture, audioHelperPath, hookCapture, joinParts, onCaptureStart, onRecordingEvent, prepareAppend, recordingFinished, recordingPaused, recordingSettled, rejoinInterrupted, setRecordingPaused, settleRecording, tell, type WarnCode } from './capture'
 import { createWidget } from './widget'
-import { hookTranscription, transcribeRecorded, onWhisperGpuOff, meetingLanguage, settleTranscription, speechLocaleFor, spokenChanged, transcriptionBacklogMs, stopTranscriptionServer, transcriptFinished, transcriptPartials } from './asr'
+import { hookTranscription, transcribeRecorded, transcribeAudioFile, onWhisperGpuOff, meetingLanguage, settleTranscription, speechLocaleFor, spokenChanged, transcriptionBacklogMs, stopTranscriptionServer, transcriptFinished, transcriptPartials } from './asr'
 import { hookCallNames, type Watch } from './callNames'
 import { helperWatch, killAllWatches } from './callNames/watch'
 import { macFullName } from './user'
@@ -556,7 +556,7 @@ app.whenReady().then(async () => {
   })
   // Windows and Linux: whisper left the graphics card in a meeting, so the speed check (timed with it) runs again next start
   onWhisperGpuOff(() => speedStore(speedFile()).forget())
-  hookTranscription({ store, modelPath: () => setup.installed()?.asr, send: (seg) => {
+  hookTranscription({ root:userDataDir(), store, modelPath: () => setup.installed()?.asr, send: (seg) => {
     const order = seg.track === 'them' && seg.speaker ? store.speakerOrder(seg.meetingId, seg.speaker) : []
     const colored = { ...seg, speakerColor: speakerColor(seg.track, seg.speaker, order) }
     win?.webContents.send('transcript:segment', colored); sendWidgetTranscript('transcript:segment', colored)
@@ -813,7 +813,13 @@ app.whenReady().then(async () => {
     if (!meeting || meeting.trashedAt != null || activeMeeting() || resumingId) return
     await joinParts(dir)
   })
-  importer = hookImports({ completed:(id,options)=>{if(options&&options.depth!=='transcript')try{videoHost?.start(id,options)}catch(e){console.error('영상 정리 등록 실패',e)}}, root: userDataDir(), store, window: () => win, changed: () => { win?.webContents.send('meetings:changed'); }, available: () => setup.state.phase === 'ready' && !!setup.installed()?.asr && !activeMeeting() && !backfilling, recording: () => !!activeMeeting() || backfilling, transcribe: transcribeRecorded })
+  importer = hookImports({ completed:(id,options,autoOrganize)=>{
+    if(options&&options.depth!=='transcript'){
+      try{videoHost?.start(id,options)}catch(e){console.error('영상 정리 등록 실패',e)}
+    }else if(autoOrganize&&!notes.view(id).enhanced){
+      void notes.writeAgain(id).catch(e=>console.error('자동 정리 시작 실패',e))
+    }
+  }, root: userDataDir(), store, window: () => win, changed: () => { win?.webContents.send('meetings:changed'); }, available: () => setup.state.phase === 'ready' && !!setup.installed()?.asr && !activeMeeting() && !backfilling, recording: () => !!activeMeeting() || backfilling, transcribe: transcribeRecorded, transcribeFile:transcribeAudioFile })
   plaudHost = hookPlaud(userDataDir(), importer, (id,participants,materials,notice) => {
     const organizer=organizerHost?.organizer;if(!organizer)return
     const state=organizer.get(id)

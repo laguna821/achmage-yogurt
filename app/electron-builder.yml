@@ -16,6 +16,8 @@ files:
   - out/**
   - package.json
 extraResources:
+  - from: resources/audio
+    to: audio
   - from: resources/mcp-relay.mjs
     to: tools/achmage-mcp.mjs
   - from: resources/bin

@@ -1,0 +1,20 @@
+{
+  "version": "0.6.3-achmage.1",
+  "assets": [
+    {
+      "name": "Achmage-Yogurt-linux-x86_64.AppImage",
+      "size": 523325667,
+      "sha256": "8ba76b6415be2560c0ff95ab67a59d3807de8a3ce1e203b81cbdab4e844a085e"
+    },
+    {
+      "name": "Achmage-Yogurt-mac-arm64.zip",
+      "size": 486168179,
+      "sha256": "a0617b6f567a342a10bfe9af62fc7cc0cee76cb29cfa9e838635bc10e9984bea"
+    },
+    {
+      "name": "Achmage-Yogurt-windows-x64.exe",
+      "size": 444293281,
+      "sha256": "847fa417dda08163cfcb14e9a6460d010fb9ba5279801cc7aa9258c7758a535b"
+    }
+  ]
+}

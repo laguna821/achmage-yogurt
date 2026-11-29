@@ -1,3 +1,4 @@
+import { AudioReview } from './AudioReview'
 import { citationTargetIndex } from '../../../shared/citations'
 import { SPEAKER_COLORS } from '../../../shared/speakerColors'
 import { ScrollFade } from './ScrollFade'
@@ -360,6 +361,7 @@ export function Transcript({ id, recording, inline = false, active = true, onClo
   return (
     <Surface style={{ '--playback-inset': `${playbackInset}px` } as CSSProperties} data-testid="transcript-panel" data-untimed={untimed||undefined} aria-label={t('Transcript')} onKeyDown={(e) => { if (!inline && e.key === 'Escape') { e.stopPropagation(); onClose?.() } }}
       className={inline ? 'transcript-inline' : 'chat-in pointer-events-auto absolute inset-x-0 bottom-1 z-20 mx-auto flex h-[min(44vh,480px)] w-[min(720px,calc(100%-48px))] flex-col rounded-xl border border-line bg-float shadow-[var(--shadow)]'}>
+      <AudioReview id={id} playable={playable} play={ms=>player.current?.playFrom(ms)}/>
       {untimed&&<p className="import-timing-notice">기존 전사에 시간 정보가 없습니다. 음성과 문장의 위치를 연결하지 않았습니다.</p>}
       {active && (toolbar ? createPortal(tools, toolbar) : tools)}
       <div className="transcript-scroll-wrap relative flex min-h-0 flex-1 flex-col">

@@ -1,5 +1,5 @@
 import { it, expect, vi, afterEach } from 'vitest'
-import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, rmSync, readFileSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 vi.mock('electron',()=>({app:{on:vi.fn()},BrowserWindow:class{},dialog:{},ipcMain:{handle:vi.fn()}}))
@@ -50,4 +50,23 @@ it('retains a resumed recording playback when Plaud audio arrives later',async()
  expect(readFileSync(join(dir,'them.ogg'),'utf8')).toBe('resumed recording')
  expect(readFileSync(join(dir,'original','plaud-plaud.mp3'),'utf8')).toBe('Plaud original')
  expect(store.segments(job.meetingId!)[0].text).toBe('원문')
+})
+
+
+it('uses original audio before creating playback, resumes checkpoints and passes explicit final-organization intent',async()=>{
+ const {root,store}=setup(),path=join(root,'plaud.wav');writeFileSync(path,'original')
+ const completed=vi.fn(),legacy=vi.fn();let first=true
+ const transcribeFile=vi.fn(async({id,file}:{id:string;file:string})=>{
+  expect(readFileSync(file,'utf8')).toBe('original')
+  expect(existsSync(join(root,'meetings',id,'them.ogg'))).toBe(false)
+  if(first){first=false;mkdirSync(join(root,'meetings',id,'audio-pipeline'));writeFileSync(join(root,'meetings',id,'audio-pipeline/manifest.json'),'{}');store.addSegments([{meetingId:id,track:'them',startMs:0,endMs:100,text:'완료 구간',speaker:'화자 1'}]);store.updateMeeting(id,{transcriptionPending:true});return false}
+  expect(store.segments(id)[0].text).toBe('완료 구간');store.updateMeeting(id,{transcriptionPending:false});return true
+ })
+ const manager=new ImportManager({root,store,window:()=>undefined,changed:()=>{},available:()=>true,recording:()=>false,transcribe:legacy,transcribeFile,completed})
+ const job=manager.add({paths:[path],autoOrganize:true})
+ await vi.waitFor(()=>expect(manager.list()[0].stage).toBe('interrupted'));await vi.waitFor(()=>expect(manager.running).toBe(false))
+ manager.retry(job.id);await vi.waitFor(()=>expect(manager.list()[0].stage).toBe('done'))
+ expect(transcribeFile).toHaveBeenCalledTimes(2);expect(legacy).not.toHaveBeenCalled()
+ expect(existsSync(join(root,'meetings',manager.list()[0].meetingId!,'them.ogg'))).toBe(true)
+ expect(completed).toHaveBeenCalledWith(manager.list()[0].meetingId,undefined,true)
 })

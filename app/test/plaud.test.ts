@@ -39,11 +39,16 @@ it('checks OAuth state, binds PKCE and supports cancellation without storing cre
 it('downloads audio from an already-transcribed recording, queues audio only and deduplicates',async()=>{
   const root=temp(),call=vi.fn(async()=>({data:{id:'record-1',name:'강의',presigned_url:'https://test.s3.amazonaws.com/audio',source_list:[{text:'existing transcript'}],note_list:[{text:'existing summary'}]}}))
   const bytes=Buffer.from('ID3 original audio bytes'),fetcher=vi.fn(async()=>new Response(bytes,{headers:{'content-type':'audio/mpeg','content-length':String(bytes.length)}})) as unknown as typeof fetch
-  const jobs:any[]=[],add=vi.fn((r:any)=>{const j={id:'job-1',...r};jobs.push(j);return j})
+  const jobs:any[]=[],add=vi.fn((r:any)=>{const j={id:'job-'+(jobs.length+1),...r};jobs.push(j);return j})
   const imports=new PlaudImports(root,{call},{...extra,list:()=>jobs,add},fetcher)
   const job=await imports.import('record-1',{mode:'local'});expect(job.id).toBe('job-1');expect(add.mock.calls[0][0].paths).toHaveLength(1)
   expect(readFileSync(add.mock.calls[0][0].paths[0])).toEqual(bytes);expect(job.externalSource).toEqual({provider:'plaud',id:'record-1'})
   expect(call).toHaveBeenCalledWith('get_file',{file_id:'record-1'});expect(await imports.import('record-1',{mode:'local'})).toEqual(job);expect(add).toHaveBeenCalledTimes(1)
+  jobs[0].stage='transcribing'
+  expect((await imports.import('record-1',{mode:'local',newRecord:true})).id).toBe('job-1')
+  jobs[0].stage='done'
+  expect((await imports.import('record-1',{mode:'local',newRecord:true,autoOrganize:true})).id).toBe('job-2')
+  expect(jobs[0].stage).toBe('done');expect(jobs[1].autoOrganize).toBe(true);expect(fetcher).toHaveBeenCalledTimes(1)
   expect(readdirSync(root).some(n=>n.endsWith('.part'))).toBe(false)
 })
 it('rejects an incomplete download without creating a transcription job',async()=>{

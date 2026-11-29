@@ -7,11 +7,13 @@ import { isPromptEcho, isSilenceGuess, withoutPromptLabel } from './hallucinatio
 
 /** What a chunk turns into: lines on meeting time. The meeting and the speaker are added where they are saved. */
 export type Line = Omit<Segment, 'id' | 'meetingId' | 'speaker'> & {
-  /** whisper's words with their times (live view only, never saved) */
+  /** Acoustic evidence; file jobs persist these in their private checkpoint. */
   words?: Array<{ text: string; startMs: number; endMs: number }>
+  quality?: { avgLogprob?: number; noSpeechProb?: number; review: string[] }
 }
 /** partial: a quick greedy reading of a chunk still being spoken (shown, never saved); the default is the careful beam search */
-export type Transcribe = (c: Chunk, o?: { partial?: boolean }) => Promise<Line[]>
+export type TranscribeOptions = { partial?: boolean; file?: boolean; context?: string; signal?: AbortSignal }
+export type Transcribe = (c: Chunk, o?: TranscribeOptions) => Promise<Line[]>
 
 /** 16 kHz mono 16-bit wav, built in memory */
 export function wavBytes(samples: Float32Array): Buffer {
@@ -43,6 +45,7 @@ type Verbose = {
 type Opts = {
   /** where the server is; starts it if need be */
   url: () => Promise<string>
+  onEvidence?: (e: { startMs: number; endMs: number; response: unknown; filtered: { text: string; reason: string }[] }) => void
   /** a request failed: bring the server back (true) or give up (false). Asked on each failed call; the server decides how often it agrees. */
   recover?: (reason: 'gone' | 'timeout', used?: string) => Promise<boolean>
   /** how long one request may take before the server is taken to be hung (default: requestTimeoutMs) */
@@ -73,9 +76,10 @@ export function createTranscriber(o: Opts): Transcribe {
   const fetchFn = o.fetchFn ?? fetch
   const locked: Partial<Record<Track, string>> = {}
 
-  const call = async (c: Chunk, language: string, partial = false, guess = !partial): Promise<{ lines: Line[]; text: string; language: string; prob: number }> => {
+  const call = async (c: Chunk, language: string, partial = false, guess = !partial, opt?: TranscribeOptions): Promise<{ lines: Line[]; text: string; language: string; prob: number }> => {
     let used: string | undefined
-    const prompt = o.prompt?.() ?? ''
+    const glossary = o.prompt?.() ?? ''
+    const prompt = [glossary, opt?.context].filter(Boolean).join('\n')
     // under 300 ms of clearly loud audio: a faint sound, where whisper's stock lines are made up
     const faint = c.clearMs !== undefined && c.clearMs < MIN_CLEAR_MS
     const send = async () => {
@@ -85,16 +89,20 @@ export function createTranscriber(o: Opts): Transcribe {
       form.set('language', language)
       form.set('temperature', '0.0')
       form.set('no_timestamps', 'false')
+      // External file VAD owns segmentation. Live requests retain server defaults.
+      if(opt?.file)form.set('vad', 'false')
+      if(opt?.file)form.set('token_timestamps', 'true')
       // a partial is read once, greedily: a few times faster than the server's beam search, good enough for a first look
       if (partial) { form.set('beam_size', '1'); form.set('best_of', '1') }
       // a language guess nobody reads costs a second pass of the encoder, about a third of the request
       if (!guess) form.set('no_language_probabilities', 'true')
       if (prompt) form.set('prompt', prompt)
       used = await o.url()
-      return fetchFn(`${used}/inference`, { method: 'POST', body: form, signal: AbortSignal.timeout(o.timeoutMs ?? requestTimeoutMs(c.samples.length)) })
+      return fetchFn(`${used}/inference`, { method: 'POST', body: form, signal: AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? requestTimeoutMs(c.samples.length)), ...(opt?.signal ? [opt.signal] : [])]) })
     }
     let res: Response
     try { res = await send() } catch (err) {
+      if(opt?.signal?.aborted)throw err
       // the server crashed or hung: one chance to bring it back, then the chunk is tried again
       const reason = err instanceof Error && err.name === 'TimeoutError' ? 'timeout' : 'gone'
       if (!(await o.recover?.(reason, used).catch(() => false))) throw err
@@ -103,19 +111,29 @@ export function createTranscriber(o: Opts): Transcribe {
     if (!res.ok) throw new Error(`whisper-server answered ${res.status}`)
     const body = (await res.json()) as Verbose
     const lines: Line[] = []
+    const filtered: {text:string;reason:string}[] = []
     for (const s of body.segments ?? []) {
       const said = s.text.replace(/\s+/g, ' ').trim()
       // names from the prompt read back as a speaker label ("Eric and Sam Lee: so..."): the speech after it stays
-      const text = withoutPromptLabel(said, prompt)
-      if (!text || NOISE.test(text)) continue
-      if ((s.no_speech_prob ?? 0) > 0.6 && (s.avg_logprob ?? 0) < -1) continue
+      const text = opt?.file ? said : withoutPromptLabel(said, prompt)
+      const review:string[]=[]
+      if (!text || NOISE.test(text)) { filtered.push({text:said,reason:'noise-or-empty'}); continue }
+      if ((s.no_speech_prob ?? 0) > 0.6 && (s.avg_logprob ?? 0) < -1) {
+        if(opt?.file)review.push('uncertain-audio')
+        else {filtered.push({text:said,reason:'low-speech-confidence'});continue}
+      }
       // read back from the prompt, or a stock line over a faint sound: whisper had nothing to read
-      if (isPromptEcho(text, prompt) || (faint && isSilenceGuess(text))) continue
+      if (isPromptEcho(text, glossary) || (faint && isSilenceGuess(text))) {
+        if(opt?.file)review.push('possible-prompt-echo')
+        else {filtered.push({text:said,reason:'prompt-or-silence'});continue}
+      }
       // the label's words (through the one carrying its colon) go with it
       const kept = text === said ? s.words : s.words?.slice((s.words.findIndex((w) => w.word.includes(':')) + 1) || 0)
-      const words = kept?.map((w) => ({ text: w.word, startMs: Math.round(c.startMs + w.start * 1000), endMs: Math.round(c.startMs + w.end * 1000) }))
-      lines.push({ track: c.track, startMs: Math.round(c.startMs + s.start * 1000), endMs: Math.round(c.startMs + s.end * 1000), text, ...(words?.length ? { words } : {}) })
+      const timed = kept?.every(w=>Number.isFinite(w.start)&&Number.isFinite(w.end)&&w.start>=0&&w.end>=w.start) ? kept : undefined
+      const words = timed?.map((w) => ({ text: w.word, startMs: Math.round(c.startMs + w.start * 1000), endMs: Math.round(c.startMs + w.end * 1000) }))
+      lines.push({ track: c.track, startMs: Math.round(c.startMs + s.start * 1000), endMs: Math.round(c.startMs + s.end * 1000), text, ...(opt?.file ? {quality:{avgLogprob:s.avg_logprob,noSpeechProb:s.no_speech_prob,review}} : {}), ...(words?.length ? { words } : {}) })
     }
+    if(opt?.file)o.onEvidence?.({startMs:c.startMs,endMs:c.startMs+c.samples.length/16,response:body,filtered})
     return { lines, text: lines.map((l) => l.text).join(' '), language: body.detected_language ?? body.language ?? 'auto', prob: body.detected_language_probability ?? 0 }
   }
 
@@ -123,15 +141,15 @@ export function createTranscriber(o: Opts): Transcribe {
     const forced = o.language?.()
     if (forced) {
       // the person said which language it is: nothing to detect, lock or look at again
-      const r = await call(c, forced, !!opt?.partial, false)
+      const r = await call(c, forced, !!opt?.partial, false, opt)
       if (!opt?.partial && r.text.trim() && !isGarbled(r.text)) o.onLanguage?.(c.track, languageName(forced), r.text.length, true)
       return r.lines
     }
     const had = locked[c.track]
     // a partial neither locks the language nor counts towards it: the finished line does
     if (opt?.partial) return (await call(c, had ?? 'auto', true)).lines
-    let r = await call(c, had ?? 'auto', false, !had)
-    if (had && isGarbled(r.text)) {
+    let r = await call(c, had ?? 'auto', false, !had, opt)
+    if (had && !opt?.file && isGarbled(r.text)) {
       const open = await call(c, 'auto')
       // nothing in any language (VAD found no speech, or only made-up lines): the lock stays
       if (open.text.trim()) { delete locked[c.track]; r = open }

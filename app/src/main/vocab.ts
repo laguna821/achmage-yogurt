@@ -57,6 +57,18 @@ const and = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).
 /** whisper reads at most about 220 tokens of prompt */
 const PROMPT_CHARS = 500
 
+/** File ASR reserves the rest of Whisper's prompt for recent acoustic context.
+ * UTF-8 bytes conservatively bound byte-BPE tokens, including Korean names.
+ * Spellings are hints, never automatic substitutions of short Korean names. */
+export function fileWhisperPrompt(w:MeetingWords):string {
+  let result=''
+  for(const term of unique([...(w.jargon??[]),...w.names,...w.companies])){
+    const candidate=[result,term].filter(Boolean).join(', ')
+    if(Buffer.byteLength(candidate)<=100)result=candidate
+  }
+  return result
+}
+
 /**
  * Sentences give the speech model context that a bare word list does not. Empty when there is nothing to say.
  */

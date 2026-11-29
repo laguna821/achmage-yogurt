@@ -1,3 +1,4 @@
+import { processAudioFile, type FileRequest } from './fileProcessor'
 import { onCaptureStart, recordingFinished, type TranscribeWarn, type Track } from '../capture'
 import { onMeetingStart, onMeetingStop } from '../meeting'
 import { isFake } from '../paths'
@@ -9,7 +10,7 @@ import { appleSpeechAvailable, installSpeechLocale, readSpeechLocales, speechDis
 import { whisperLanguage, type Spoken } from '../../shared/spoken'
 import { createWhisperServer, recoverer, vadModelPath, whisperServerPath, type WhisperServer } from './server'
 import { createTranscriber, type Line, type Transcribe } from './transcribe'
-import { meetingWords, respell, whisperPrompt } from '../vocab'
+import { meetingWords, respell, whisperPrompt, fileWhisperPrompt } from '../vocab'
 import type { TranscriptPartial } from '../../shared/types'
 import type { Chunk } from './chunker'
 
@@ -88,6 +89,8 @@ let serverKey: string | undefined
 const sessions = new Map<string, Session>()
 type Recorded = (id: string, tracks: Partial<Record<Track, AsyncIterable<Float32Array>>>, stopped?: () => boolean) => Promise<boolean>
 let recorded: Recorded = async () => false
+let fileRecorded: (request:FileRequest)=>Promise<boolean> = async()=>false
+export const transcribeAudioFile=(request:FileRequest)=>fileRecorded(request)
 /**
  * A meeting recorded before the speech model was in (#30): its saved tracks (16 kHz) go through the same pipeline as a
  * live meeting. true: all of it is transcribed (the meeting no longer waits); false: no model yet, already being
@@ -141,6 +144,7 @@ function armServerIdle() {
 const NO_MODEL_NOTE_DELAY_MS = 400
 
 export function hookTranscription(p: {
+  root?: string
   store: Pick<Store, 'addSegments' | 'updateMeeting'> & Partial<Pick<Store, 'segments' | 'hideSegments' | 'meeting'>>
   /** the speech model, once setup has it */
   modelPath: () => string | undefined
@@ -226,7 +230,7 @@ export function hookTranscription(p: {
     }
     const s: Session = {
       fileStats,
-      complete: () => !!transcribe && !pendingBefore && !saveFailed && !warned.has('transcribe-failed') && !s.failed,
+      complete: () => !!transcribe && !pendingBefore && !saveFailed && !warned.has('transcribe-failed') && !warned.has('falling-behind') && !s.failed,
       store: p.store, refresh: p.refresh, speech: speechLocaleFor(id), priorLines: new Set(p.store.segments?.(id).map((s) => s.id) ?? []),
       pipeline: transcribe ? createPipeline({ meetingId: id, fileMode: later, transcribe, save: (segs) => {
         try { p.store.addSegments(segs) } catch (e) { saveFailed = true; throw e }
@@ -240,7 +244,35 @@ export function hookTranscription(p: {
     return s
   }
 
-  const offStart = (p.onStart ?? onMeetingStart)((m) => { open(m.id) })
+  let fileStop:AbortController|undefined
+  fileRecorded = async request => {
+    if(!p.root || !p.store.segments || sessions.size || !p.modelPath())return false
+    const model=p.modelPath()!, glossary=promptForFile(request.id),language=whisperLanguage(spokenNow())
+    const stop=new AbortController();fileStop=stop
+    const s:Session={pipeline:null,priorLines:new Set(),store:p.store}
+    sessions.set(request.id,s)
+    p.store.updateMeeting(request.id,{transcriptionPending:true})
+    // Analysis and Whisper do not need to occupy RAM at the same time.
+    stopTranscriptionServer()
+    const run=async()=>{
+      try{
+        await processAudioFile({...request,signal:AbortSignal.any([request.signal,stop.signal]),root:p.root!,model,language,glossary,
+          store:{segments:p.store.segments!.bind(p.store),addSegments:p.store.addSegments.bind(p.store),updateMeeting:p.store.updateMeeting.bind(p.store)},send:p.send,
+          transcriber:onEvidence=>{
+            const srv=serverFor(model,p.pidFile,p.server);srv.resetBudget()
+            return createTranscriber({url:()=>srv.url(),recover:recoverer(srv),prompt:()=>glossary,language:()=>language,onEvidence})
+          }})
+        p.refresh?.(request.id)
+      }catch(e){s.failed=true;if(!stop.signal.aborted||request.signal.aborted)throw e}
+      finally{if(fileStop===stop)fileStop=undefined;sessions.delete(request.id);armServerIdle()}
+    }
+    s.done=run()
+    await s.done
+    return !s.failed
+  }
+  function promptForFile(id:string){const m=p.store.meeting?.(id);return m?fileWhisperPrompt(meetingWords(m)):''}
+
+  const offStart = (p.onStart ?? onMeetingStart)((m) => { fileStop?.abort();open(m.id) })
   recorded = async (id, tracks, stopped) => {
     if (sessions.has(id) || !p.modelPath()) return false
     const s = open(id, true)

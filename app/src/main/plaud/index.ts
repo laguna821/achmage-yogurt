@@ -54,7 +54,7 @@ export class PlaudImports {
   private async run(id:string,options:PlaudImportOptions){
     const prior=this.receipt(id),priorId=options.mode==='local'?prior?.jobId:prior?.transcriptJobId
     const oldJob=this.imports.list().find(j=>j.id===priorId&&this.imports.usable(j)&&!['failed','cancelled'].includes(j.stage))
-    if(options.mode==='local'&&oldJob)return oldJob
+    if(options.mode==='local'&&oldJob&&(!options.newRecord||!['done','interrupted'].includes(oldJob.stage)))return oldJob
     const abort=new AbortController(),progress:Download={id,bytes:0};this.active={abort,progress}
     const part=join(this.root,this.key(id)+'.part')
     let background=false
@@ -90,7 +90,7 @@ export class PlaudImports {
       }
       const receipt=await this.download(id,abort,progress)
       if(abort.signal.aborted)throw new Error('가져오기를 중단했습니다.')
-      const job=this.imports.add({paths:[receipt.path],title:receipt.title,externalSource:{provider:'plaud',id}})
+      const job=this.imports.add({autoOrganize:options.autoOrganize===true,paths:[receipt.path],title:receipt.title,externalSource:{provider:'plaud',id}})
       this.save({...receipt,jobId:job.id});return job
     } catch(e){if(abort.signal.aborted)throw new Error('가져오기를 중단했습니다. Plaud 원본은 그대로 보존됩니다.');throw e}
     finally {if(!background){await rm(part,{force:true});this.active=undefined}}
