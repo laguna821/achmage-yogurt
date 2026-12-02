@@ -175,6 +175,7 @@ export type YogurtApi = {
     keptEdits(meetingId: string): void
     /** writes the enhanced notes again */
     writeAgain(meetingId: string): Promise<void>
+    retryDiagrams(meetingId: string): Promise<void>
     /** status, the draft as it is written, and the saved notes; returns the way to stop listening */
     onChange(cb: (v: NoteView) => void): () => void
   }

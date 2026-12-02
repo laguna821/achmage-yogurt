@@ -1,5 +1,5 @@
-import { diagramOptions, diagramInstruction, type DiagramOptions } from '../../shared/diagrams'
-import { finishDiagramSections, separateDiagrams, placeDiagram } from '../notes/sectionDiagrams'
+import { diagramOptions, diagramInstruction, type DiagramOptions, type DiagramRepair, type PendingDiagram } from '../../shared/diagrams'
+import { finishDiagramSections, separateDiagrams, placeDiagram, insertRecordDiagrams } from '../notes/sectionDiagrams'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, realpathSync, statSync } from 'node:fs'
 import { join, relative, isAbsolute } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -9,7 +9,7 @@ import { videoOptions, VIDEO_ASSET, type VideoState, type VideoOptions, type Vid
 import { parseTranscript } from '../../shared/imports'
 import { FINAL_STYLE } from '../notes/finalStyle'
 import { VideoSources } from '../imports/sources'
-import { DATA, representativeFrames, hash, json, renderVideoDocument, turnBatches, validateDocument } from './document'
+import { DATA, representativeFrames, hash, json, renderVideoDocument, turnBatches, validateDocument, videoTopicHeading } from './document'
 import { candidates, contactSheet, ensureVideo, extractFrame } from './media'
 import { investigate } from './research'
 import type { Evidence } from '../../shared/organizer'
@@ -72,11 +72,12 @@ export class VideoWorkspace {
     } catch { /* Missing originals use the preserved editable transcript. */ }
     return source.map((t,i)=>({...t,id:`T${i+1}`}))
   }
-  private async cached<T>(s: VideoState, key: unknown, signal: AbortSignal, run: () => Promise<T>): Promise<T> {
+  private async cached<T>(s: VideoState, key: unknown, signal: AbortSignal, run: () => Promise<T>, cacheable?: (value: T) => boolean): Promise<T> {
     const dir = join(this.dir(s.meetingId), 'cache'); mkdirSync(dir, { recursive: true }); const path = join(dir, hash(JSON.stringify([key, s.model, 'video-prompt-v1'])) + '.json')
     if (signal.aborted) throw new Error('작업을 중단했습니다.')
     try { return JSON.parse(readFileSync(path, 'utf8')) as T } catch { /* Compute only the missing stage. */ }
     const value = await run(); if (signal.aborted) throw new Error('작업을 중단했습니다.')
+    if (cacheable?.(value) === false) return value
     writeFileSync(path + '.tmp', JSON.stringify(value), { mode: 0o600 }); renameSync(path + '.tmp', path); return value
   }
   private register(id: string, file: string, sha256: string) { const path = join(this.dir(id), 'assets.json'); let entries: Record<string, string> = {}; try { entries = JSON.parse(readFileSync(path, 'utf8')) } catch { /* new registry */ }; entries[file] = sha256; writeFileSync(path + '.tmp', JSON.stringify(entries), { mode: 0o600 }); renameSync(path + '.tmp', path) }
@@ -150,27 +151,80 @@ export class VideoWorkspace {
         result.questions=reviewed.questions
         return result
       })
-      doc = await this.cached<VideoDocument>(s, ['section-diagrams-v1', doc, s.options.diagrams], signal, async () => {
-        const result = structuredClone(doc), prefs = diagramOptions(s.options.diagrams)
-        const bodies = await finishDiagramSections(result.topics.map(t => ({ id: t.id, title: t.title, body: t.paragraphs.map(p => p.text).join('\n\n') })), prefs, async prompt => JSON.stringify(await ask(prompt, undefined, 16000)))
-        result.topics.forEach((t, i) => {
-          // Keep each prose paragraph's source refs. New diagram cites the union of its section's refs.
-          const graphs = separateDiagrams(bodies[i]).graphs
-          const refs = [...new Set(t.paragraphs.flatMap(p => p.refs))]
-          const prose = t.paragraphs.map(p => ({ ...p, text: separateDiagrams(p.text).prose })).filter(p => p.text)
-          const diagrams = graphs.map(g => ({ text: placeDiagram('', [g], prefs), refs }))
-          t.paragraphs = prefs.placement === 'before' ? [...diagrams, ...prose] : [...prose, ...diagrams]
-        })
-        result.keyPoints = result.keyPoints.map(p => ({ ...p, text: separateDiagrams(p.text).prose })).filter(p => p.text)
-        return result
-      })
+      const prefs = diagramOptions(s.options.diagrams)
+      const finished = await this.cached(s, ['section-diagrams-v2', doc, prefs], signal, async () => {
+        const { topics, pending } = await this.supplementDiagrams(s, doc, prefs, llm, signal)
+        return { topics, pending }
+      }, result => result.pending.length === 0)
+      doc.topics = finished.topics
+      doc.keyPoints = doc.keyPoints.map(p => ({ ...p, text: separateDiagrams(p.text).prose })).filter(p => p.text)
       doc.questions = doc.questions.filter(q=>q.category&&q.refs?.length).slice(0, 8).map((q, n) => ({ ...q, id: `Q${n + 1}`, answer: s.document?.questions.find(old => old.question === q.question)?.answer }))
       s.document = doc; s.evidenceTurns = turns; s.checks = ['전체 문서 최종 편집 및 원래 주제 대응 검사', '문단의 T/V 근거 ID와 이미지 등록 여부 검사', `원문 ${batches.length}구간별 별도 AI 검수 완료 · 사실 정확도의 자동 보장은 아님`]
-      s.phase = doc.questions.some(q => !q.answer) ? 'questions' : s.warnings.length ? 'partial' : 'ready'; s.message = s.phase === 'questions' ? '정리본이 준비됐습니다. 남은 중요한 확인 사항만 답해 주세요.' : s.warnings.length ? '전사 정리는 완료했습니다. 화면 처리 범위와 알림을 확인하세요.' : '전사·화면 근거를 연결한 영상 정리본이 준비됐습니다.'
-      this.save(s); return renderVideoDocument(doc, s.metadata, turns, s.frames, s.options, s.warnings)
+      const markdown = renderVideoDocument(doc, s.metadata, turns, s.frames, s.options, s.warnings)
+      s.diagramRepair = finished.pending.length ? { sections: finished.pending, options: prefs, documentHash: hash(markdown) } : undefined
+      this.finishState(s)
+      return markdown
     } catch (error) { s.phase = signal.aborted ? 'cancelled' : 'failed'; s.message = error instanceof Error ? error.message : String(error); this.save(s); throw error }
   }
-  answer(id: string, answers: Record<string, string>) { const s = this.get(id); if (!s?.document) throw new Error('확인할 정리본이 없습니다.'); for (const q of s.document.questions) if (typeof answers[q.id] === 'string') q.answer = answers[q.id].slice(0, 2000).trim(); s.phase = s.document.questions.some(q => !q.answer) ? 'questions' : s.warnings.length ? 'partial' : 'ready'; this.save(s); return s }
+  private finishState(s: VideoState) {
+    s.phase = s.document?.questions.some(q => !q.answer) ? 'questions' : s.diagramRepair || s.warnings.length ? 'partial' : 'ready'
+    s.message = s.phase === 'questions' ? '정리본이 준비됐습니다. 남은 중요한 확인 사항만 답해 주세요.'
+      : s.diagramRepair ? '검수한 본문과 유효한 도표를 저장했습니다.'
+      : s.warnings.length ? '전사 정리는 완료했습니다. 화면 처리 범위와 알림을 확인하세요.'
+      : '전사·화면 근거를 연결한 영상 정리본이 준비됐습니다.'
+    this.save(s)
+  }
+  complete(id: string, markdown: string) {
+    const s = this.get(id)
+    if (s?.diagramRepair && s.diagramRepair.documentHash !== hash(markdown)) {
+      s.diagramRepair.documentHash = hash(markdown)
+      this.save(s)
+    }
+  }
+  private async supplementDiagrams(s: VideoState, doc: VideoDocument, prefs: DiagramOptions, llm: Llm, signal: AbortSignal, retry?: PendingDiagram[]) {
+    const sections = doc.topics.map(t => ({ id: t.id, title: t.title, body: t.paragraphs.map(p => p.text).join('\n\n') }))
+    const outcome = await finishDiagramSections(sections, prefs, async prompt => {
+      const maxTokens = 16000, [count] = await llm.count([prompt])
+      signal.throwIfAborted()
+      if (count + maxTokens > llm.contextSize) throw new Error('도표 보완에 필요한 문맥 공간이 부족합니다.')
+      s.aiCalls++
+      return llm.chat(prompt, () => {}, { maxTokens, temperature: 0.1 })
+    }, signal, retry)
+    const topics = doc.topics.map((t, i) => {
+      const code = outcome.added.get(t.id)
+      // A diagram points to the union of its topic's sources. Prose keeps its individual refs.
+      const refs = [...new Set(t.paragraphs.flatMap(p => p.refs))]
+      if (retry) {
+        if (!code) return t
+        const diagram = { text: placeDiagram('', [code], prefs), refs }
+        return { ...t, paragraphs: prefs.placement === 'before' ? [diagram, ...t.paragraphs] : [...t.paragraphs, diagram] }
+      }
+      const prose = t.paragraphs.map(p => ({ ...p, text: separateDiagrams(p.text).prose })).filter(p => p.text)
+      const diagrams = outcome.graphs[i].map(g => ({ text: placeDiagram('', [g], prefs), refs }))
+      return { ...t, paragraphs: prefs.placement === 'before' ? [...diagrams, ...prose] : [...prose, ...diagrams] }
+    })
+    return { topics, ...outcome }
+  }
+  async retryDiagrams(id: string, repair: DiagramRepair, markdown: string, llm: Llm, signal: AbortSignal, commit: (md: string) => void) {
+    const s = this.get(id)
+    if (!s?.document) throw new Error('영상 정리본을 찾지 못했습니다.')
+    const calls = s.aiCalls
+    const outcome = await this.supplementDiagrams(s, s.document, repair.options, llm, signal, repair.sections)
+    const additions = new Map(s.document.topics.flatMap((t, i) => {
+      const code = outcome.added.get(t.id)
+      return code ? [[videoTopicHeading(t, i), code] as const] : []
+    }))
+    const repaired = insertRecordDiagrams(markdown, additions, repair.options)
+    signal.throwIfAborted()
+    const current = this.get(id)
+    if (!current?.document || current.diagramRepair?.documentHash !== repair.documentHash) throw new Error('새 정리본이 저장됐습니다. 현재 문서에서 다시 시도하세요.')
+    commit(repaired)
+    current.document.topics = outcome.topics
+    current.aiCalls += s.aiCalls - calls
+    current.diagramRepair = outcome.pending.length ? { ...repair, sections: outcome.pending, documentHash: hash(repaired) } : undefined
+    this.finishState(current)
+  }
+  answer(id: string, answers: Record<string, string>) { const s = this.get(id); if (!s?.document) throw new Error('확인할 정리본이 없습니다.'); for (const q of s.document.questions) if (typeof answers[q.id] === 'string') q.answer = answers[q.id].slice(0, 2000).trim(); this.finishState(s); return s }
   editFrame(id: string, frameId: string, patch: { description?: string; hidden?: boolean }) { const s = this.get(id), f = s?.frames.find(f => f.id === frameId); if (!s || !f) throw new Error('프레임을 찾지 못했습니다.'); if (typeof patch.description === 'string') f.description = patch.description.slice(0, 1200); if (typeof patch.hidden === 'boolean') f.hidden = patch.hidden; this.save(s); return s }
   render(id: string) { const s = this.get(id); if (!s?.document) throw new Error('영상 정리본이 없습니다.'); return renderVideoDocument(s.document, s.metadata, this.turns(s), s.frames, s.options, s.warnings) }
   newResearch(id: string, topic: string) { const s = this.get(id); if (!s?.document) throw new Error('영상 정리 후 조사할 수 있습니다.'); const value=topic.trim().slice(0,500);if(!value)throw new Error('조사 주제를 입력하세요.');const prior=s.research.find(r=>r.topic===value&&['failed','cancelled'].includes(r.phase));if(prior){prior.phase='queued';prior.message='저장된 검색 질문과 읽은 자료를 재사용해 다시 시작합니다.';this.save(s);return prior.id} const run: VideoResearch = { id: randomUUID(), topic:value, phase: 'queued', message: '조사를 기다립니다.', queries: [], sources: [], createdAt: Date.now(), model: this.p.modelKey() }; s.research.push(run); this.save(s); return run.id }

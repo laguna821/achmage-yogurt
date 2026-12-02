@@ -97,6 +97,40 @@ describe('persisted video pipeline', () => {
     await expect(f.workspace.run(f.m.id,f.llm,new AbortController().signal)).rejects.toThrow('일부 주제')
     expect(f.store.notes(f.m.id).enhanced).toBe('기존 편집')
   })
+  it('recovers only incomplete topics from a saved document after restarting', async () => {
+    const f = fixture(), signal = new AbortController().signal
+    const options = { mode: 'sections', placement: 'after' } as const
+    f.workspace.configure(f.m.id, { visuals: false, diagrams: options })
+    const title = '남은 주제 [검토]', prose = '인과관계가 확정되지 않았다.'
+    const code = 'flowchart LR\n%% @caption: 확인 범위\n%% @alt: 상관관계와 인과 구분\nA["상관관계"] --- B["인과 미확정"]'
+    const first = { title: '검수한 주제', paragraphs: [{ text: '서로 다른 개념이다.', refs: ['T1'] }], frameIds: [] }
+    vi.mocked(f.llm.chat).mockImplementation(async prompt => prompt.includes('SECTIONS:') ? '{"diagrams":[' : JSON.stringify({
+      keyPoints: [], topics: [{ ...first, paragraphs: [{ text: first.paragraphs[0].text + '\n\n```mermaid\n' + code + '\n```', refs: ['T1'] }] }, { ...first, title, paragraphs: [{ text: prose, refs: ['T1'] }] }],
+      questions: [], coverage: [{ sourceTopicId: 'topic-0-1', finalTopicIndex: 0 }, { sourceTopicId: 'topic-0-2', finalTopicIndex: 1 }],
+    }))
+    const partial = await f.workspace.run(f.m.id, f.llm, signal)
+    f.store.setNotes(f.m.id, { enhanced: partial, edited: false })
+    expect(partial.match(/```mermaid/g)).toHaveLength(1)
+    expect(partial).toContain(prose)
+    const reopened = new VideoWorkspace({ root: f.root, store: f.store, changed: () => {}, modelKey: () => 'configured-model-xhigh' })
+    const state = reopened.get(f.m.id)!
+    expect(state.phase).toBe('partial')
+    expect(state.diagramRepair?.sections).toEqual([{ id: 'topic-0-2', title }])
+    const retry = vi.fn(async (prompt: string) => {
+      const requested = JSON.parse(prompt.split('\nSECTIONS:')[1])
+      expect(requested).toEqual([{ id: 'topic-0-2', title, body: prose }])
+      return JSON.stringify({ diagrams: [{ id: 'topic-0-2', code }] })
+    })
+    await reopened.retryDiagrams(f.m.id, state.diagramRepair!, partial, { ...f.llm, chat: retry }, signal,
+      enhanced => f.store.setNotes(f.m.id, { enhanced, edited: false }))
+    expect(retry).toHaveBeenCalledOnce()
+    expect(f.store.notes(f.m.id).enhanced).toBe(partial.replace(prose, prose + '\n\n```mermaid\n' + code + '\n```'))
+    const completed = reopened.get(f.m.id)!
+    expect(completed.phase).toBe('ready')
+    expect(completed.diagramRepair).toBeUndefined()
+    expect(completed.document?.topics[0]).toEqual(state.document?.topics[0])
+    expect(completed.document?.topics[1].paragraphs.map(p => p.refs)).toEqual([['T1'], ['T1']])
+  })
   it('normalizes untouched cached rolling captions but preserves edited transcripts and evidence snapshots',async()=>{
     const f=fixture(),segments=f.store.segments(f.m.id)
     writeFileSync(join(f.dir,'import-transcript.json'),JSON.stringify({kind:'youtube-captions',source:'youtube.ko.vtt',turns:segments}))

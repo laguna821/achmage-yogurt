@@ -106,7 +106,7 @@ export async function completeRecordPass(prompt: string, llm: Llm, onToken: (tex
 /** Three bounded passes. Original evidence is provided again for the final independent review.
  * Over-context inputs are rejected instead of silently replacing them with lossy summaries.
  */
-export async function writeTranscriptRecord(i: PromptInput, llm: Llm, onToken: (text: string) => void, stage?: (s: RecordStage) => void): Promise<string> {
+export async function reviewTranscriptRecord(i: PromptInput, llm: Llm, stage?: (s: RecordStage) => void): Promise<string> {
   const room = async (prompt: string, output: number) => {
     const [size] = await llm.count([prompt])
     if (size + output > llm.contextSize) throw new Error('전사와 상세 정리를 함께 검수하기에는 입력이 너무 깁니다. 원문을 줄이지 않고 이전 요약을 보존했습니다. 녹음을 주제별로 나눠 정리하세요.')
@@ -124,8 +124,12 @@ export async function writeTranscriptRecord(i: PromptInput, llm: Llm, onToken: (
   stage?.('checking')
   const reviewPrompt = recordReviewPrompt(i, draft)
   await room(reviewPrompt, RECORD_TOKENS)
-  const reviewed = cleanRecord(await completeRecordPass(reviewPrompt, llm, () => {}), draft.split('\n')[0].slice(3))
-  const finished = await finishRecordDiagrams(reviewed, i.diagrams, prompt => completeRecordPass(prompt, llm, () => {}))
-  onToken(finished)
-  return finished
+  return cleanRecord(await completeRecordPass(reviewPrompt, llm, () => {}), draft.split('\n')[0].slice(3))
+}
+
+export async function writeTranscriptRecord(i: PromptInput, llm: Llm, onToken: (text: string) => void, stage?: (s: RecordStage) => void): Promise<string> {
+  const reviewed = await reviewTranscriptRecord(i, llm, stage)
+  const { markdown } = await finishRecordDiagrams(reviewed, i.diagrams, prompt => completeRecordPass(prompt, llm, () => {}))
+  onToken(markdown)
+  return markdown
 }

@@ -1,4 +1,6 @@
 export type DiagramOptions = { mode: 'sections' | 'auto' | 'off'; placement: 'before' | 'after' }
+export type PendingDiagram = { id: string; title: string }
+export type DiagramRepair = { sections: PendingDiagram[]; options: DiagramOptions; documentHash: string }
 export const defaultDiagramOptions: DiagramOptions = { mode: 'sections', placement: 'after' }
 export function diagramOptions(raw?: Partial<DiagramOptions> | null): DiagramOptions {
   return { mode: raw?.mode === 'auto' || raw?.mode === 'off' ? raw.mode : 'sections', placement: raw?.placement === 'before' ? 'before' : 'after' }

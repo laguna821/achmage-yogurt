@@ -1,4 +1,5 @@
 import { DiagramOptionsFields } from './DiagramOptionsFields'
+import { DiagramRepairNotice } from './DiagramRepairNotice'
 import { useEffect, useState } from 'react'
 import type { VideoOptions, VideoState } from '../../../shared/video'
 import { videoAssetUrl, videoTime, videoTimeUrl } from '../../../shared/video'
@@ -18,16 +19,23 @@ export function VideoOptionsFields({value,onChange}:{value:VideoOptions;onChange
 }
 export function VideoWorkspacePanel({id,state,setState,open,setOpen,beforeUse}:{id:string;state:VideoState;setState:(s:VideoState)=>void;open:boolean;setOpen:(s:boolean)=>void;beforeUse:()=>Promise<boolean>}) {
   const [options,setOptions]=useState(state.options),[error,setError]=useState(''),[notice,setNotice]=useState(''),[model,setModel]=useState(''),[topic,setTopic]=useState(''),[researchOpen,setResearchOpen]=useState<string>(),[answers,setAnswers]=useState<Record<string,string>>({}),[attached,setAttached]=useState(0)
+  const [repairing, setRepairing] = useState(false)
   const ready=state.transcriptReady !== false
   const importActive=!!state.import&&!['done','failed','cancelled','interrupted'].includes(state.import.stage)
-  const busy=videoBusy(state),researchBusy=state.research.some(r=>['queued','searching','writing'].includes(r.phase)),working=busy||researchBusy
+  const busy=videoBusy(state),researchBusy=state.research.some(r=>['queued','searching','writing'].includes(r.phase)),working=busy||researchBusy||repairing
   const run=async(fn:()=>Promise<unknown>)=>{try{setError('');await fn()}catch(e){setError(e instanceof Error?e.message:String(e))}}
   useEffect(()=>{if(open){setOptions(state.options);void window.yogurt.subscription.status().then(s=>setModel(`${s.model} · ${s.effort}`)).catch(()=>{});if(!window.yogurt.fake)void window.yogurt.organizer.get(id).then(s=>setAttached(s.evidence.filter(e=>e.provider==='attached').length)).catch(()=>{})}},[open,id])
   const focus=(title:string)=>window.dispatchEvent(new CustomEvent('video:focus',{detail:{id,title}}))
   const useExport=async(assets?:boolean)=>{if(!await beforeUse())throw Error('최신 편집 내용을 저장하지 못했습니다.');if(assets===undefined){if(await window.yogurt.video.copy(id))setNotice('Markdown 원문을 복사했습니다. 이미지 파일은 이미지 포함 내보내기를 이용하세요.')}else{const result=await window.yogurt.video.export(id,assets);if(result==='saved')setNotice(assets?'Markdown과 이미지를 ZIP으로 저장했습니다.':'Markdown 파일을 저장했습니다.')}}
   const research=state.research.find(r=>r.id===researchOpen)
+  const retryDiagrams = () => run(async () => {
+    if (!await beforeUse()) return
+    setRepairing(true)
+    try { await window.yogurt.notes.retryDiagrams(id) } finally { setRepairing(false) }
+  })
   return <section className="video-workspace" data-testid="video-workspace" data-phase={state.phase}>
-    <div className="video-heading"><div><strong>YouTube 영상 정리</strong><p role="status">{!ready && state.import ? state.import.message : state.message}</p></div><button data-testid="video-prepare" onClick={()=>setOpen(true)} disabled={working}>이 영상 정리하기</button>{working&&<button onClick={()=>void run(async()=>setState(await window.yogurt.video.cancel(id)))}>중단</button>}</div>
+    <div className="video-heading"><div><strong>YouTube 영상 정리</strong><p role="status">{!ready && state.import ? state.import.message : state.message}</p></div><button data-testid="video-prepare" onClick={()=>setOpen(true)} disabled={working}>이 영상 정리하기</button>{(busy||researchBusy)&&<button onClick={()=>void run(async()=>setState(await window.yogurt.video.cancel(id)))}>중단</button>}</div>
+    {state.diagramRepair && !busy && <DiagramRepairNotice sections={state.diagramRepair.sections} disabled={working} working={repairing} onRetry={() => void retryDiagrams()} />}
     {!ready&&<div className="video-import-status" data-testid="video-import-status"><p>전사를 완료한 뒤 화면 자료와 함께 정리할 수 있습니다. 정리 설정은 미리 열어볼 수 있습니다.</p>{state.import&&(importActive?<button onClick={()=>void run(async()=>{await window.yogurt.imports.cancel(state.import!.jobId)})}>가져오기 중단</button>:<button data-testid="video-import-retry" onClick={()=>void run(async()=>{await window.yogurt.imports.retry(state.import!.jobId)})}>전사 가져오기 다시 시작</button>)}</div>}
     <p className="video-metadata"><a href={state.metadata.url} target="_blank" rel="noreferrer">원본 영상 ↗</a> · {state.metadata.channel} {state.metadata.uploadDate&&`· ${state.metadata.uploadDate}`} · {state.metadata.endMs>state.metadata.startMs?`${videoTime(state.metadata.startMs)}–${videoTime(state.metadata.endMs)}`:'영상 길이 확인 중'} · {state.metadata.transcriptSource}</p>
     {state.warnings.length>0&&<details className="video-warnings"><summary>처리 범위·알림 {state.warnings.length}개</summary><ul>{state.warnings.map((w,n)=><li key={n}>{w}</li>)}</ul></details>}

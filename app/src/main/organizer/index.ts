@@ -1,13 +1,13 @@
 import { audioReviewEvidence } from '../asr/audioReview'
-import { diagramOptions, diagramInstruction, type DiagramOptions } from '../../shared/diagrams'
-import { finishRecordDiagrams } from '../notes/sectionDiagrams'
+import { diagramOptions, type DiagramOptions, type DiagramRepair } from '../../shared/diagrams'
+import { finishRecordDiagrams, separateDiagrams } from '../notes/sectionDiagrams'
 import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, copyFileSync } from 'node:fs'
 import { join, extname } from 'node:path'
 const requireExt = (path: string) => ['.png','.jpg','.jpeg','.webp','.gif'].includes(extname(path).toLowerCase()) ? extname(path).toLowerCase() : '.png'
 import { randomUUID } from 'node:crypto'
 import { defaultOrganizerOptions, type OrganizerOptions, type OrganizerState, type Evidence, type RecordIssue, type RecordFinding, type RecordSpeaker, type RecordQuestion, type RecordKind, type OrganizerContext } from '../../shared/organizer'
 import type { Llm, PromptInput } from '../notes/enhance'
-import { writeTranscriptRecord, completeRecordPass, cleanRecord } from '../notes/transcriptRecord'
+import { reviewTranscriptRecord, completeRecordPass, cleanRecord } from '../notes/transcriptRecord'
 import { connectorOverview, vaultEvidence, mailEvidence, webEvidence, suppliedLinks } from './evidence'
 import { sha, TranscriptRuntime } from './runtime'
 import type { MailReader } from './gmailAccess'
@@ -63,7 +63,7 @@ export class Organizer {
       try { state = JSON.parse(readFileSync(join(this.dir(id), 'state.json'), 'utf8')) } catch {
         state = { meetingId: id, revision: 0, options: { ...defaultOrganizerOptions }, context: { notes: '', participants: '', links: '' }, phase: 'idle', message: '자료 대조와 확인 질문을 포함해 정리합니다.', evidence: [], issues: [], findings: [], speakers: [], questions: [], connectors: connectorOverview(this.gmail?.status().connected), checks: [] }
       }
-      if (!['idle', 'questions', 'ready', 'failed', 'interrupted'].includes(state.phase)) { state.phase = 'interrupted'; state.message = '이전 실행이 중단됐습니다. 저장된 문서와 확인 답변을 유지했습니다.' }
+      if (!['idle', 'questions', 'ready', 'partial', 'failed', 'interrupted'].includes(state.phase)) { state.phase = 'interrupted'; state.message = '이전 실행이 중단됐습니다. 저장된 문서와 확인 답변을 유지했습니다.' }
       for (const e of state.evidence) if (e.id === 'C1') e.provider = 'user'
       this.states.set(id, state)
     }
@@ -98,11 +98,37 @@ export class Organizer {
     if (this.busy.has(id)) throw new Error('정리 중에는 답변을 바꿀 수 없습니다.')
     const s = this.get(id)
     for (const q of s.questions) { const answer = answers[q.id]; if (answer !== undefined) q.answer = string(answer, 2000) || '__DEFAULT__'; else if (defaults) q.answer = '__DEFAULT__' }
-    if (defaults) { s.phase = 'ready'; s.message = '기본값과 미확인 표시를 유지한 정리본입니다.' }
+    if (defaults) { s.phase = s.diagramRepair ? 'partial' : 'ready'; s.message = '기본값과 미확인 표시를 유지한 정리본을 저장했습니다.' }
     this.save(s); return s
   }
   preserve(id: string, md: string | null) { if (!md) return; const dir = join(this.dir(id), 'previous'); mkdirSync(dir, { recursive: true, mode: 0o700 }); writeFileSync(join(dir, `${Date.now()}-${randomUUID()}.md`), md, { mode: 0o600 }) }
-  complete(id: string, md: string) { const s = this.get(id); if (s.phase === 'failed') return; s.draftHash = sha(md); s.phase = s.questions.some(q => !q.answer) ? 'questions' : 'ready'; s.finishedAt = Date.now(); s.message = s.phase === 'questions' ? '초안이 저장됐습니다. 자료로 풀리지 않은 중요한 항목만 확인해 주세요.' : '자료 대조와 검수를 마친 정리본입니다.'; this.save(s) }
+  private finishState(s: OrganizerState, md: string) {
+    s.draftHash = sha(md)
+    if (s.diagramRepair) s.diagramRepair.documentHash = s.draftHash
+    s.phase = s.questions.some(q => !q.answer) ? 'questions' : s.diagramRepair ? 'partial' : 'ready'
+    s.finishedAt = Date.now()
+    s.message = s.phase === 'questions' ? '초안이 저장됐습니다. 자료로 풀리지 않은 중요한 항목만 확인해 주세요.'
+      : s.diagramRepair ? '검수한 본문과 유효한 도표를 저장했습니다.' : '자료 대조와 검수를 마친 정리본입니다.'
+    this.save(s)
+  }
+  complete(id: string, md: string) {
+    const s = this.get(id)
+    if (s.phase !== 'failed') this.finishState(s, md)
+  }
+  async retryDiagrams(id: string, repair: DiagramRepair, markdown: string, llm: Llm, signal: AbortSignal, commit: (md: string) => void) {
+    if (this.busy.has(id)) throw new Error('이미 정리 중입니다.')
+    this.busy.add(id)
+    try {
+      const result = await finishRecordDiagrams(markdown, repair.options, prompt => completeRecordPass(prompt, llm, () => {}), signal, repair.sections)
+      signal.throwIfAborted()
+      const s = this.get(id)
+      if (s.diagramRepair?.documentHash !== repair.documentHash) throw new Error('새 정리본이 저장됐습니다. 현재 문서에서 다시 시도하세요.')
+      commit(result.markdown)
+      s.diagramRepair = result.pending.length ? { ...repair, sections: result.pending } : undefined
+      delete s.error
+      this.finishState(s, result.markdown)
+    } finally { this.busy.delete(id) }
+  }
   async run(id: string, input: PromptInput, llm: Llm, _onToken: (s: string) => void, startedAt: number, signal?: AbortSignal): Promise<string> {
     if (this.busy.has(id)) throw new Error('이미 정리 중입니다.')
     this.busy.add(id)
@@ -170,22 +196,29 @@ export class Organizer {
       const packet = JSON.stringify({ sessionKind: s.kind, outputProfile: s.options.profile, findings: s.findings, speakers: s.speakers, questions: s.questions, userAnswers: answers, sources: s.evidence.map(e => ({ id: e.id, title: e.title, locator: e.locator, revision: e.revision })), sourceReceipts: JSON.parse(receipts(s.evidence)), checkedConnections: s.connectors, preparedOriginalPreserved: true })
       const enriched: PromptInput = { ...input, diagrams: s.options.diagrams, transcript: named, recordEvidence: packet, sessionKind: s.kind, outputProfile: s.options.profile }
       stage('drafting', '확인한 근거를 반영해 논의와 설명을 빠짐없이 정리하고 있습니다.')
-      let md = await writeTranscriptRecord(enriched, llm, () => {}, step => { if (step === 'checking') stage('checking', '문서 전체를 최종 편집하며 원문·근거와 숫자를 함께 검수하고 있습니다.') })
-      let checked = await this.runtime.check(work, md, s.options.profile, s.evidence, signal)
-      if (!checked.ok || /한 줄 사슬 도식|도식의 대부분이 한 유형/.test(checked.lint)) {
-        stage('checking', '검사에서 지적한 문서·도식 문제를 고치고 있습니다.')
-        md = cleanRecord(await completeRecordPass(`${DATA}\n${diagramInstruction(s.options.diagrams)}\nFix this COMPLETE record according to the validator. Retain all substantive content and ending. Replace a meaningless one-chain diagram with a source-supported distinction/branch without inventing relationships. Follow DIAGRAM POLICY. Output entire Markdown only, first heading identical. Do not invent facts.\nSOURCE:${JSON.stringify(enriched)}\nRECORD:${JSON.stringify(md)}\nVALIDATION:${checked.lint}`, llm, () => {}), md.split('\n')[0].slice(3))
-        checked = await this.runtime.check(work, md, s.options.profile, s.evidence, signal)
+      let md = await reviewTranscriptRecord(enriched, llm, step => { if (step === 'checking') stage('checking', '문서 전체를 최종 편집하며 원문·근거와 숫자를 함께 검수하고 있습니다.') })
+      let prose = separateDiagrams(md).prose
+      let checked = await this.runtime.check(work, prose, s.options.profile, s.evidence, signal)
+      if (!checked.ok) {
+        stage('checking', '검사에서 지적한 본문 형식을 고치고 있습니다.')
+        md = cleanRecord(await completeRecordPass(`${DATA}\nFix this COMPLETE record according to the validator. Retain all substantive content and the ending. Output entire Markdown only, with the first heading identical. Do not invent facts or add diagrams.\nSOURCE:${JSON.stringify(enriched)}\nRECORD:${JSON.stringify(prose)}\nVALIDATION:${checked.lint}`, llm, () => {}), md.split('\n')[0].slice(3))
+        prose = separateDiagrams(md).prose
+        checked = await this.runtime.check(work, prose, s.options.profile, s.evidence, signal)
       }
-      md = await finishRecordDiagrams(md, s.options.diagrams, prompt => completeRecordPass(prompt, llm, () => {}))
       if (!checked.ok) throw new Error('정리본의 형식 검사에 남은 오류가 있습니다. 이전 문서를 보존했습니다.')
-      s.checks.push(checked.lint.slice(0, 5000), '숫자 자동 점검은 대조 후보입니다. 사실 정확도의 자동 보장이 아닙니다.', '도식 표시 결과는 문서를 열 때 확인합니다.')
-      writeFileSync(join(work, 'ledger.md'), ledger()); writeFileSync(join(work, 'record.md'), md)
+      s.checks.push(checked.lint.slice(0, 5000), '숫자 자동 점검은 대조 후보입니다. 사실 정확도의 자동 보장이 아닙니다.')
       // If final source audit adds unresolved facts, expose them in the same batched interview.
-      const audit = await json(`${DATA}\nThe output profile is ${s.options.profile}. For record, this is a private personal draft: do not ask publication/distribution/privacy approval questions unless the user explicitly requested sharing. Audit the completed record against the ORIGINAL source and resolved ledger. Return JSON only: {questions:[{issueId,question,options,defaultAnswer,basis}],notes:string[]}. Keep only unresolved MATERIAL responsibility/identity, conflicting date/amount/quantity, or minutes-publication sensitivity. Do not ask minor spellings, filler, style or already answered items. ≤8 questions, one batch. Use existing issueIds. A usable draft already exists. If none remain, questions:[].\nSOURCE:${source}\nRESOLVED:${packet}\nRECORD:${JSON.stringify(md)}\nNUMERIC CHECK:${checked.facts.slice(0, 3500)}`)
+      const audit = await json(`${DATA}\nThe output profile is ${s.options.profile}. For record, this is a private personal draft: do not ask publication/distribution/privacy approval questions unless the user explicitly requested sharing. Audit the completed record against the ORIGINAL source and resolved ledger. Return JSON only: {questions:[{issueId,question,options,defaultAnswer,basis}],notes:string[]}. Keep only unresolved MATERIAL responsibility/identity, conflicting date/amount/quantity, or minutes-publication sensitivity. Do not ask minor spellings, filler, style or already answered items. ≤8 questions, one batch. Use existing issueIds. A usable draft already exists. If none remain, questions:[].\nSOURCE:${source}\nRESOLVED:${packet}\nRECORD:${JSON.stringify(prose)}\nNUMERIC CHECK:${checked.facts.slice(0, 3500)}`)
       s.questions = validateQuestions(audit.questions, s.issues)
-      s.checks.push(...array(audit.notes).map(x => string(x, 500))); s.draftHash = sha(md); this.save(s); writeFileSync(join(work, 'ledger.md'), ledger())
-      return md
+      if (s.options.diagrams?.mode !== 'off') stage('checking', '주요 절의 도표를 검수하고 필요한 절을 보완하고 있습니다.')
+      const result = await finishRecordDiagrams(md, s.options.diagrams, prompt => completeRecordPass(prompt, llm, () => {}), signal)
+      s.draftHash = sha(result.markdown)
+      s.diagramRepair = result.pending.length ? { sections: result.pending, options: diagramOptions(s.options.diagrams), documentHash: s.draftHash } : undefined
+      s.checks.push(...array(audit.notes).map(x => string(x, 500)))
+      writeFileSync(join(work, 'record.md'), result.markdown)
+      writeFileSync(join(work, 'ledger.md'), ledger())
+      this.save(s)
+      return result.markdown
     } catch (e) {
       s.phase = signal?.aborted ? 'interrupted' : 'failed'; s.error = e instanceof Error ? e.message : '정리를 완료하지 못했습니다.'; s.message = s.error; this.save(s); throw e
     } finally { this.busy.delete(id) }

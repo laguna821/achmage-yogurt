@@ -52,7 +52,14 @@ export function createVideoHost(p: { diagramDefaults?: ConstructorParameters<typ
   ipcMain.handle('video:cancel', (_e, id: unknown) => { const key = check(id); pending.get(key)?.abort(); const s=workspace.get(key);if(s?.research.some(r=>['queued','searching','writing'].includes(r.phase))){for(const r of s.research)if(['queued','searching','writing'].includes(r.phase)){r.phase='cancelled';r.message='조사를 중단했습니다. 읽은 자료는 보존했습니다.'}workspace.save(s);return s}return workspace.stage(key, 'cancelled', '작업을 중단했습니다. 확보한 자료와 완료 단계는 보존했습니다.') })
   ipcMain.handle('video:answer', (_e, id: unknown, answers: unknown) => { const key = check(id); if (pending.has(key) || !answers || typeof answers !== 'object' || Array.isArray(answers)) throw new Error('확인 답변을 확인하세요.'); return workspace.answer(key, answers as Record<string, string>) })
   ipcMain.handle('video:frame', (_e, id: unknown, frameId: unknown, patch: unknown) => { const key = check(id); if (pending.has(key) || typeof frameId !== 'string' || !patch || typeof patch !== 'object') throw new Error('프레임 편집 정보를 확인하세요.'); return workspace.editFrame(key, frameId, patch) })
-  ipcMain.handle('video:apply-changes', (_e, id: unknown) => { const key = check(id); if (pending.has(key)) throw new Error('진행 중입니다.'); commit(key, workspace.render(key)); return true })
+  ipcMain.handle('video:apply-changes', (_e, id: unknown) => {
+    const key = check(id)
+    if (pending.has(key) || p.busy?.(key)) throw new Error('진행 중입니다.')
+    const markdown = workspace.render(key)
+    commit(key, markdown)
+    workspace.complete(key, markdown)
+    return true
+  })
   ipcMain.handle('video:research', (_e, id: unknown, topic: unknown) => {
     const key = check(id); if (typeof topic !== 'string' || pending.has(key) || p.busy?.(key)) throw new Error('주제를 확인하거나 현재 작업을 기다려 주세요.')
     const researchId = workspace.newResearch(key, topic)

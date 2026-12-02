@@ -7,7 +7,7 @@ import type { VideoState } from '../shared/video'
 export function createActivity(valid: (id: string) => boolean, changed: (rows: RecordActivity[]) => void) {
   const channels = new Map<string, Map<string, RecordActivity>>()
   const list = () => [...channels].filter(([id]) => valid(id)).flatMap(([, sources]) => {
-    const a = sources.get('retry') ?? sources.get('video') ?? sources.get('organizer') ?? sources.get('notes')
+    const a = sources.get('retry') ?? sources.get('diagrams') ?? sources.get('video') ?? sources.get('organizer') ?? sources.get('notes')
     return a ? [a] : []
   })
   const set = (id: string, source: string, state?: RecordActivity['state'], label = '') => {

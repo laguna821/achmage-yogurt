@@ -154,6 +154,7 @@ const api: YogurtApi = {
     },
     keptEdits: (id) => { ipcRenderer.send('notes:kept-edits', id) },
     writeAgain: (id) => ipcRenderer.invoke('notes:write-again', id),
+    retryDiagrams: (id) => ipcRenderer.invoke('notes:retry-diagrams', id),
     onChange: (cb) => {
       const on = (_e: unknown, v: NoteView) => cb(v)
       ipcRenderer.on('notes:changed', on)

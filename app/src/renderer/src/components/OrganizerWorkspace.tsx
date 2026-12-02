@@ -1,6 +1,7 @@
 import { DiagramOptionsFields } from './DiagramOptionsFields'
+import { DiagramRepairNotice } from './DiagramRepairNotice'
 import { useEffect, useState } from 'react'
-import { FilePlus2, Clipboard, Settings2, CheckCircle2, Loader, MessageCircleQuestion, X, FolderOpen } from 'lucide-react'
+import { FilePlus2, Clipboard, Settings2, CheckCircle2, Loader, MessageCircleQuestion, X, FolderOpen, TriangleAlert } from 'lucide-react'
 import { Modal } from './Modal'
 import { MailContext } from './MailContext'
 import type { GmailStatus } from '../../../shared/gmail'
@@ -8,16 +9,17 @@ import type { OrganizerState, OrganizerOptions, OrganizerContext, RecordKind } f
 import type { SubscriptionStatus } from '../../../shared/subscription'
 
 const kinds: [RecordKind, string][] = [['auto', '내용을 보고 자동 판단'], ['meeting', '회의'], ['lecture', '강의·수업'], ['own-lecture', '내 강의'], ['seminar', '세미나'], ['colloquium', '콜로퀴움'], ['conversation', '카페 대화·일상 대화'], ['interview', '인터뷰'], ['other', '그 밖의 녹음']]
-const active = (s?: OrganizerState) => !!s && !['idle', 'questions', 'ready', 'failed', 'interrupted'].includes(s.phase)
+const active = (s?: OrganizerState) => !!s && !['idle', 'questions', 'ready', 'partial', 'failed', 'interrupted'].includes(s.phase)
 const files64 = (files: File[]) => Promise.all(files.map(file => new Promise<{ name: string; data: string }>((resolve, reject) => {
   if (file.size > 20_000_000) return reject(new Error('파일 한 개는 20MB까지 첨부할 수 있습니다.'))
   const reader = new FileReader(); reader.onerror = () => reject(new Error('파일을 읽지 못했습니다.')); reader.onload = () => resolve({ name: file.name, data: String(reader.result).split(',')[1] || '' }); reader.readAsDataURL(file)
 })))
 const sourcesSettings = () => { sessionStorage.setItem('settings-section', 'sources'); window.yogurt.nav.go('/settings') }
 
-export function OrganizerWorkspace({ id, open, setOpen, beforeStart, edited }: { id: string; open: boolean; setOpen: (v: boolean) => void; beforeStart: () => Promise<boolean>; edited: boolean }) {
+export function OrganizerWorkspace({ id, open, setOpen, beforeStart, beforeRetry, edited }: { id: string; open: boolean; setOpen: (v: boolean) => void; beforeStart: () => Promise<boolean>; beforeRetry: () => Promise<boolean>; edited: boolean }) {
   const [state, setState] = useState<OrganizerState>(), [model, setModel] = useState<SubscriptionStatus>(), [options, setOptions] = useState<OrganizerOptions>(), [context, setContext] = useState<OrganizerContext>({ notes: '', participants: '', links: '' })
   const [working, setWorking] = useState(false), [error, setError] = useState(''), [gmail, setGmail] = useState<GmailStatus>(), [answers, setAnswers] = useState<Record<string, string>>({})
+  const [repairing, setRepairing] = useState(false)
   useEffect(() => {
     let current = true
     void window.yogurt.organizer.get(id).then(s => { if (current) { setState(s); setOptions(s.options); setContext(s.context || { notes: '', participants: '', links: '' }) } }).catch(e => setError(String(e)))
@@ -43,10 +45,16 @@ export function OrganizerWorkspace({ id, open, setOpen, beforeStart, edited }: {
     await window.yogurt.organizer.start(id)
   })
   const upload = (files: File[]) => action(async () => { setState(await window.yogurt.organizer.attachBytes(id, await files64(files))) })
+  const retryDiagrams = () => action(async () => {
+    if (!await beforeRetry()) return
+    setRepairing(true)
+    try { await window.yogurt.notes.retryDiagrams(id) } finally { setRepairing(false) }
+  })
   const busy = active(state)
   return <div className="organizer-workspace" data-testid="organizer-workspace">
-    <div className="organizer-toolbar"><div className="organizer-status" role="status">{busy ? <Loader size={15} className="animate-spin" /> : state?.phase === 'questions' ? <MessageCircleQuestion size={16} /> : <CheckCircle2 size={15} />}<span>{state?.message || '정리할 자료와 맥락을 먼저 모아 주세요.'}</span></div><button data-testid="organizer-prepare" className="workspace-button" disabled={busy || working} onClick={() => setOpen(true)}><Settings2 size={14} />자료·정리 설정</button></div>
+    <div className="organizer-toolbar"><div className="organizer-status" role="status">{busy ? <Loader size={15} className="animate-spin" /> : state?.phase === 'questions' ? <MessageCircleQuestion size={16} /> : state?.phase === 'partial' ? <TriangleAlert size={15} /> : <CheckCircle2 size={15} />}<span>{state?.message || '정리할 자료와 맥락을 먼저 모아 주세요.'}</span></div><button data-testid="organizer-prepare" className="workspace-button" disabled={busy || working} onClick={() => setOpen(true)}><Settings2 size={14} />자료·정리 설정</button></div>
     {error && <p role="alert" className="organizer-error">{error}</p>}
+    {state?.diagramRepair && !busy && <DiagramRepairNotice sections={state.diagramRepair.sections} disabled={working} working={repairing} onRetry={() => void retryDiagrams()} />}
     {state?.questions.some(q => !q.answer) && !busy && <section className="organizer-questions" data-testid="organizer-questions"><h3>확인하면 더 정확해지는 내용</h3><p>초안은 이미 저장돼 있습니다. 자료로 풀리지 않은 중요한 항목만 모았습니다. 선택지 또는 직접 입력으로 한 번에 답해 주세요.</p>{state.questions.map((q, n) => <fieldset key={q.id}><legend>Q{n + 1}. {q.question}</legend><p>{q.basis}</p><label>답변<select data-testid={`organizer-answer-${q.id}`} value={answers[q.id] ?? '__DEFAULT__'} onChange={e => setAnswers({ ...answers, [q.id]: e.target.value })}><option value="__DEFAULT__">기본값 유지: {q.defaultAnswer}</option>{q.options.filter(o => o !== q.defaultAnswer).map(o => <option key={o} value={o}>{o}</option>)}<option value="__CUSTOM__">직접 입력</option></select></label>{answers[q.id] === '__CUSTOM__' && <textarea aria-label={`${q.question} 직접 답변`} onChange={e => setAnswers(a => ({ ...a, [`${q.id}-text`]: e.target.value }))} placeholder="기억하는 이름·날짜·담당자와 근거를 적어 주세요." />}</fieldset>)}<div className="organizer-actions"><button className="workspace-button primary" disabled={working} data-testid="organizer-apply-answers" onClick={() => void action(async () => { if (!await beforeStart()) return; const values = Object.fromEntries(state.questions.map(q => [q.id, answers[q.id] === '__CUSTOM__' ? answers[`${q.id}-text`] || '__DEFAULT__' : answers[q.id] || '__DEFAULT__'])); await window.yogurt.organizer.answer(id, values) })}>답변을 반영해 다시 정리</button><button className="workspace-button" disabled={working} onClick={() => void action(() => window.yogurt.organizer.answer(id, {}, true))}>기본값으로 초안 사용</button></div></section>}
     {state?.runId && <details className="organizer-ledger" data-testid="organizer-ledger"><summary>근거·화자·보정·검수 보기</summary><div className="organizer-connection-list">{state.connectors.map(c => <p key={c.provider}><strong>{c.provider === 'vault' ? '볼트' : c.provider === 'mail' ? '메일' : '웹'}</strong> · {c.detail}</p>)}</div>{state.speakers.length > 0 && <table><thead><tr><th>화자·범위</th><th>대응</th><th>확신·근거</th></tr></thead><tbody>{state.speakers.map((s, n) => <tr key={n}><td>{s.label}<br />{s.scope}</td><td>{s.name}</td><td>{s.confidence === 'confirmed' ? '확정' : s.confidence === 'likely' ? '유력' : '미정'} · {s.basis} {s.sourceIds.join(', ')}</td></tr>)}</tbody></table>}{state.findings.map((f, n) => <p key={n}><strong>{f.original} → {f.value || '미확인'}</strong><br />{f.basis} · {f.sourceIds.join(', ')}</p>)}<h4>사용한 자료</h4>{state.evidence.map(e => <details key={e.id}><summary>[{e.id}] {e.title}</summary><p>{e.locator}</p><pre>{e.text}</pre></details>)}<h4>검수</h4>{state.checks.map((c, n) => <p key={n}>{c}</p>)}<button className="workspace-button" onClick={() => void window.yogurt.organizer.openWork(id)}><FolderOpen size={14} />원문·확인 대장 폴더 열기</button></details>}
     {open && options && <Modal title="전사록 정리에 필요한 맥락이 담긴 자료가 있나요?" description="회의·강의·대화의 사전 정보를 편하게 모아 주세요. 자료가 없어도 원문부터 정리하고, 꼭 필요한 확인만 나중에 묻습니다." testId="organizer-preflight" onCancel={() => { void action(async () => { await store(); setOpen(false) }) }} busy={working || busy}>

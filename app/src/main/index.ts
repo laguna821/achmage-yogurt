@@ -7,6 +7,7 @@ import { hookImports,importedTranscriptInfo, type ImportManager } from './import
 import { VideoSources } from './imports/sources'
 import { createVideoHost, VIDEO_SCHEME } from './video/ipc'
 import { suppliedLinks, vaultEvidence, mailEvidence } from './organizer/evidence'
+import { sha } from './organizer/runtime'
 import { hookAppearance } from './appearance'
 import { createOrganizerHost } from './organizer/ipc'
 import { matchSearchPeople, searchPersonKey } from '../shared/searchPeople'
@@ -523,7 +524,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('speech:get', () => ({selected:loadSettings(join(userDataDir(),'settings.json')).asrModel || 'whisper-large-v3-turbo-q5_0',models:bundledCatalog.asr.map(m=>({id:m.id,name:m.name,bytes:m.bytes}))}))
   ipcMain.handle('speech:select', async (_e, id:unknown) => {
     if(typeof id!=='string'||!bundledCatalog.asr.some(m=>m.id===id))return {ok:false,message:'전사 모델을 확인하세요.'}
-    if(activeMeeting()||importer?.running||organizerHost?.organizer.running)return {ok:false,message:'녹음·전사·정리가 끝난 뒤 모델을 바꾸세요.'}
+    if(activeMeeting()||importer?.running||organizerHost?.organizer.running||diagramRetries.size)return {ok:false,message:'녹음·전사·정리가 끝난 뒤 모델을 바꾸세요.'}
     const file=join(userDataDir(),'settings.json'),before=loadSettings(file).asrModel
     stopTranscriptionServer();updateSettings(file,{asrModel:id})
     const ok=await setup.changeSpeechModel()
@@ -603,8 +604,9 @@ app.whenReady().then(async () => {
   const activity = createActivity(id => { const m = store.meeting(id); return !!m && m.trashedAt == null }, rows => win?.webContents.send('activity:changed', rows))
   ipcMain.handle('activity:list', () => activity.list())
   // Subscription inference runs independently per record; local inference retains recording-first scheduling.
+  const diagramRetries = new Set<string>()
   const engine = isFake() ? new FakeEngine() : new SubscriptionEngine(() => subscriptionModel(loadSettings(settingsFile).aiModel), join(userDataDir(), 'subscription-runtime'), () => reasoningEffort(loadSettings(settingsFile).aiReasoningEffort), (id, ms) => activity.set(id, 'retry', ms ? 'waiting' : undefined, ms ? `AI 요청 제한 · ${ms / 1000}초 후 재시도` : ''))
-  if (!isFake()) hookSubscriptionSettings(userDataDir(), () => !!videoHost?.running() || !!organizerHost?.organizer.running || engine instanceof SubscriptionEngine && engine.busy)
+  if (!isFake()) hookSubscriptionSettings(userDataDir(), () => !!videoHost?.running() || !!organizerHost?.organizer.running || diagramRetries.size > 0 || engine instanceof SubscriptionEngine && engine.busy)
   // fake mode: the fixed Mac (a bigger one) unless a test asks for a 16 GB one
   const smallMac = isFake() ? process.env.YOGURT_FAKE_SMALL_MAC === '1' : isSmallMac(os.totalmem())
   const model = createNotesModel({ engine, recordMode: !isFake(), modelPath: () => isFake() ? setup.notesPath() : setup.notesPath() ? `subscription:${subscriptionModel(loadSettings(settingsFile).aiModel)}` : undefined, onLoaded: path => setup.notesModelLoaded(path) })
@@ -646,7 +648,10 @@ app.whenReady().then(async () => {
   const notes = hookNotes({
     propose: versions.propose,
     manual: !isFake(),
-    ...(organizerHost ? { organize: (id, input, llm, token, signal) => videoHost?.workspace.get(id) ? videoHost.workspace.run(id,llm,signal) : organizerHost.organizer.run(id, importedTranscriptInfo(userDataDir(),id)?.timed===false ? {...input,transcript:input.transcript.replace(/^\[[^\]]+\] /gm,'[시간 정보 없음] ')} : input, llm, token, store.meeting(id)!.startedAt, signal), organized: (id, md) => {if(!videoHost?.workspace.get(id))organizerHost.organizer.complete(id, md)} } : {}),
+    ...(organizerHost ? {
+      organize: (id, input, llm, token, signal) => videoHost?.workspace.get(id) ? videoHost.workspace.run(id,llm,signal) : organizerHost.organizer.run(id, importedTranscriptInfo(userDataDir(),id)?.timed===false ? {...input,transcript:input.transcript.replace(/^\[[^\]]+\] /gm,'[시간 정보 없음] ')} : input, llm, token, store.meeting(id)!.startedAt, signal),
+      organized: (id, md) => { if (videoHost?.workspace.get(id)) videoHost.workspace.complete(id, md); else organizerHost.organizer.complete(id, md) },
+    } : {}),
     summarized: id => { folderSuggestions.schedule(id); void removeRecording(id, true) },
     // Windows and Linux: a note waiting while the model loads says so (a Mac shows what it always did)
     showLoading: platform !== 'darwin',
@@ -662,7 +667,7 @@ app.whenReady().then(async () => {
     modelKey:()=>`${subscriptionModel(loadSettings(settingsFile).aiModel)} · ${reasoningEffort(loadSettings(settingsFile).aiReasoningEffort)}`,
     changed:state=>{activity.video(state);win?.webContents.send('video:changed',state)},
     notesChanged:id=>{win?.webContents.send('notes:changed',notes.view(id));win?.webContents.send('meetings:changed');void indexer.schedule()},
-    busy:id=>['waiting','writing'].includes(notes.view(id).status)||!!organizerHost&&['preparing','researching','matching','drafting','checking'].includes(organizerHost.organizer.get(id).phase),
+    busy:id=>diagramRetries.has(id)||['waiting','writing'].includes(notes.view(id).status)||!!organizerHost&&['preparing','researching','matching','drafting','checking'].includes(organizerHost.organizer.get(id).phase),
     context:async(id,options,signal)=>{
       const state=organizerHost?.organizer.get(id), evidence=(state?.evidence||[]).filter(e=>e.provider==='attached'||e.provider==='mail'&&e.issueIds.length===0)
       // Only explicitly selected sources participate; private context never becomes a public search query.
@@ -788,15 +793,60 @@ app.whenReady().then(async () => {
   })
   // notes only for a meeting that exists: saving one for an unknown id would throw (its row must exist)
   const known = (id: unknown): id is string => isId(id) && !!store.meeting(id)
-  ipcMain.handle('organizer:start', (_e, id: unknown) => { if (!known(id)) throw new Error('기록을 찾지 못했습니다.'); organizerHost?.organizer.preserve(id, notes.view(id).enhanced); return notes.writeAgain(id) })
+  ipcMain.handle('organizer:start', (_e, id: unknown) => {
+    if (!known(id)) throw new Error('기록을 찾지 못했습니다.')
+    if (diagramRetries.has(id)) throw new Error('도표 보완이 진행 중입니다.')
+    organizerHost?.organizer.preserve(id, notes.view(id).enhanced)
+    return notes.writeAgain(id)
+  })
   ipcMain.handle('organizer:answer', (_e, id: unknown, answers: unknown, defaults: unknown) => {
     if (!known(id) || !organizerHost || !answers || typeof answers !== 'object' || Array.isArray(answers)) throw new Error('확인 답변을 확인하세요.')
+    if (diagramRetries.has(id)) throw new Error('도표 보완이 진행 중입니다.')
     const useDefaults = !!defaults || !Object.values(answers).some(a => typeof a === 'string' && a.trim() && a !== '__DEFAULT__')
     organizerHost.organizer.answer(id, answers as Record<string,string>, useDefaults)
     if (!useDefaults) organizerHost.organizer.preserve(id, notes.view(id).enhanced)
     return useDefaults ? Promise.resolve() : notes.writeAgain(id)
   })
   ipcMain.handle('notes:get', (_e, id: unknown) => (isId(id) ? notes.view(id) : undefined))
+  ipcMain.handle('notes:retry-diagrams', async (_e, id: unknown) => {
+    if (!known(id)) throw new Error('기록을 찾지 못했습니다.')
+    if (diagramRetries.has(id) || videoHost?.busy(id) || ['waiting', 'writing'].includes(notes.view(id).status)) throw new Error('이 기록의 정리가 이미 진행 중입니다.')
+    const video = videoHost?.workspace.get(id)
+    const owner = video && videoHost ? videoHost.workspace : organizerHost?.organizer
+    const repair = owner?.get(id)?.diagramRepair
+    if (!owner || !repair) return
+    const target = () => {
+      if (!store.meeting(id) || store.meeting(id)?.trashedAt != null) throw new Error('기록을 찾지 못했습니다.')
+      const candidate = versions.candidate(id)
+      if (candidate !== undefined && sha(candidate) === repair.documentHash) return { markdown: candidate, candidate: true }
+      const saved = store.notes(id).enhanced
+      if (saved !== null && sha(saved) === repair.documentHash) return { markdown: saved, candidate: false }
+      throw new Error('도표 보완 대상 문서가 바뀌었습니다. 저장된 정리본이나 새 정리본 후보를 확인해 주세요.')
+    }
+    target()
+    diagramRetries.add(id)
+    activity.set(id, 'diagrams', 'waiting', '도표 보완 대기 중')
+    try {
+      await queue.enqueue(async signal => {
+        const { markdown } = target()
+        activity.set(id, 'diagrams', 'active', '남은 절의 도표를 보완하는 중')
+        await owner.retryDiagrams(id, repair, markdown, await model.llm(signal), signal, repaired => {
+          const current = target()
+          if (repaired === current.markdown) return
+          if (current.candidate) versions.propose(id, repaired)
+          else {
+            store.setNotes(id, { enhanced: repaired, edited: false })
+            win?.webContents.send('notes:changed', { ...notes.view(id), rewrittenFrom: current.markdown })
+            win?.webContents.send('meetings:changed')
+          }
+          void indexer.schedule()
+        })
+      }, 'enhance', id)
+    } finally {
+      diagramRetries.delete(id)
+      activity.set(id, 'diagrams')
+    }
+  })
   const saveEdit = (id: unknown, side: unknown, md: unknown, revision: unknown): NoteSaveResult => {
     if (!isId(id) || typeof md !== 'string' || !Number.isSafeInteger(revision) || Number(revision) < 1 || (side !== 'mine' && side !== 'enhanced')) return { revision: Number(revision) || 0, status: 'failed', retained: false }
     return side === 'mine' ? notes.setMine(id, md, Number(revision)) : notes.setEnhanced(id, md, Number(revision))
@@ -805,7 +855,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('notes:set-enhanced', (_e, id: unknown, md: unknown, revision: unknown) => saveEdit(id, 'enhanced', md, revision))
   ipcMain.on('notes:flush-sync', (e, id: unknown, side: unknown, md: unknown, revision: unknown) => { e.returnValue = saveEdit(id, side, md, revision) })
   ipcMain.on('notes:kept-edits', (_e, id: unknown) => { if (known(id)) notes.keptEdits(id) })
-  ipcMain.handle('notes:write-again', (_e, id: unknown) => { if (known(id)) void notes.writeAgain(id) })
+  ipcMain.handle('notes:write-again', (_e, id: unknown) => { if (known(id) && !diagramRetries.has(id)) void notes.writeAgain(id) })
   app.on('will-quit', () => engine.dispose())
   // an earlier quit or crash may have left parts unjoined: try again now
   const rejoined = rejoinInterrupted(join(userDataDir(), 'meetings'), async dir => {

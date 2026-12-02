@@ -13,8 +13,9 @@ export type OrganizerContext = { notes: string; participants: string; links: str
 export type OrganizerState = {
   context: OrganizerContext
   meetingId: string; runId?: string; revision: number; options: OrganizerOptions
-  phase: 'idle' | 'preparing' | 'researching' | 'matching' | 'drafting' | 'checking' | 'questions' | 'ready' | 'failed' | 'interrupted'
+  phase: 'idle' | 'preparing' | 'researching' | 'matching' | 'drafting' | 'checking' | 'questions' | 'ready' | 'partial' | 'failed' | 'interrupted'
   message: string; kind?: RecordKind; startedAt?: number; finishedAt?: number
   sourceHash?: string; evidence: Evidence[]; issues: RecordIssue[]; findings: RecordFinding[]; speakers: RecordSpeaker[]; questions: RecordQuestion[]
   connectors: ConnectorStatus[]; checks: string[]; error?: string; draftHash?: string
+  diagramRepair?: import('./diagrams').DiagramRepair
 }
