@@ -17,7 +17,7 @@ export class PlaudImports {
   constructor(private root:string,private connector:Pick<PlaudConnector,'call'>,private imports:Pick<ImportManager,'list'|'add'|'provideTranscript'|'attachAudio'|'audioState'|'usable'>,private fetcher:typeof fetch=fetch,private prepared?:(id:string,participants:string[],materials:Evidence[],notice:string)=>void) {mkdirSync(root,{recursive:true,mode:0o700})}
   status(){return this.active?.progress}
   cancel(){this.active?.abort.abort()}
-  cancelMeeting(id:string){if(this.active&&this.imports.list().some(j=>j.meetingId===id&&j.externalSource?.id===this.active?.progress.id))this.cancel()}
+  cancelMeeting(id:string){if(this.active&&this.imports.list().some(j=>j.meetingId===id&&j.externalSource?.provider==='plaud'&&j.externalSource.id===this.active?.progress.id))this.cancel()}
   private key(id:string){return createHash('sha256').update(id).digest('hex')}
   private receipt(id:string):Receipt|undefined{try{return JSON.parse(readFileSync(join(this.root,this.key(id)+'.json'),'utf8'))}catch{return}}
   private save(r:Receipt){const p=join(this.root,this.key(r.id)+'.json');writeFileSync(p+'.tmp',JSON.stringify({...this.receipt(r.id),...r}),{mode:0o600});renameSync(p+'.tmp',p)}

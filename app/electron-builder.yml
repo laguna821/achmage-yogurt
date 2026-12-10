@@ -16,6 +16,8 @@ files:
   - out/**
   - package.json
 extraResources:
+  - from: resources/iphone-shortcuts
+    to: iphone-shortcuts
   - from: resources/audio
     to: audio
   - from: resources/mcp-relay.mjs

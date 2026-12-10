@@ -48,6 +48,8 @@ export type Settings = { diagrams?: import('../shared/diagrams').DiagramOptions;
   spoken?: Spoken
   /** the default for newly written summaries; the meeting's language when left out */
   summaryLanguage?: string
+  /** Local folder selected for the iPhone share shortcut. */
+  iphoneInbox?: { folder: string; autoOrganize?: boolean }
   /** new versions download by themselves; on unless turned off */
   autoUpdate?: boolean }
 

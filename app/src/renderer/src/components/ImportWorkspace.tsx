@@ -1,13 +1,13 @@
 import { useRecordActivity } from '../useRecordActivity'
 import { PlaudWorkspace } from './PlaudWorkspace'
 import { useEffect,useState } from 'react'
-import { FileUp,Link,FolderOpen,RefreshCw,X } from 'lucide-react'
+import { FileUp,Link,FolderOpen,RefreshCw,Smartphone,X } from 'lucide-react'
 import { Modal } from './Modal'
 import {defaultVideoOptions,type VideoOptions,type VideoState} from '../../../shared/video'
 import {VideoOptionsFields} from './VideoWorkspace'
 import { isImportFinished, type ImportFile, type ImportJob } from '../../../shared/imports'
 
-export function ImportWorkspace({onOpen}:{onOpen:(id:string)=>void}){
+export function ImportWorkspace({ onOpen, onIphoneSetup }: { onOpen: (id: string) => void; onIphoneSetup?: () => void }){
   const recordActivity=useRecordActivity()
   const activeCount=[...recordActivity.values()].filter(a=>a.state==='active'||a.state==='waiting').length
   const [open,setOpen]=useState(false),[tab,setTab]=useState<'file'|'url'>('file'),[files,setFiles]=useState<ImportFile[]>([]),[jobs,setJobs]=useState<ImportJob[]>([])
@@ -30,7 +30,7 @@ export function ImportWorkspace({onOpen}:{onOpen:(id:string)=>void}){
   const researchStatus=(s:VideoState)=>s.research.find(r=>['queued','searching','writing'].includes(r.phase))?.message
   const organizing=videoJobs.filter(s=>['failed','interrupted'].includes(s.phase)).slice(0,3)
   return <>
-    <div className="import-actions"><button data-testid="import-files" onClick={()=>{setTab('file');setOpen(true)}}><FileUp size={17}/>음성·전사 가져오기</button><button data-testid="import-link" onClick={()=>{setTab('url');setOpen(true)}}><Link size={17}/>YouTube 정리</button><PlaudWorkspace onOpen={onOpen}/><button onClick={()=>setOpen(true)}>가져오기 작업 {pendingJobs.length>0&&`· ${pendingJobs.length}`}</button></div>
+    <div className="import-actions"><button data-testid="import-files" onClick={()=>{setTab('file');setOpen(true)}}><FileUp size={17}/>음성·전사 가져오기</button><button data-testid="import-link" onClick={()=>{setTab('url');setOpen(true)}}><Link size={17}/>YouTube 정리</button><PlaudWorkspace onOpen={onOpen}/>{onIphoneSetup && <button data-testid="iphone-recording-setup" onClick={onIphoneSetup}><Smartphone size={17} />아이폰 녹음 설정</button>}<button onClick={()=>setOpen(true)}>가져오기 작업 {pendingJobs.length>0&&`· ${pendingJobs.length}`}</button></div>
     {activeCount>0&&<p className="library-work-count" role="status">{activeCount}개 기록 처리 중 · 각 기록에서 진행 상태를 확인하세요.</p>}
     {recent.length>0&&<div className="import-progress" role="status">{recent.map(j=><div key={j.id} data-stage={j.stage} data-job-id={j.id}><strong>{j.title}</strong><span>{j.message}{j.audioMessage&&<> · {j.audioMessage}</>}</span>{['failed','interrupted'].includes(j.stage)&&<button onClick={()=>void window.yogurt.imports.retry(j.id)}>다시 시작</button>}{j.meetingId&&<button onClick={()=>onOpen(j.meetingId!)}>기록 열기</button>}{isImportFinished(j.stage)&&<button aria-label={j.title+' 알림 닫기'} title="알림만 닫습니다. 원본과 정리 문서는 보존됩니다." onClick={()=>void dismiss(j.id)}><X size={14}/>알림 닫기</button>}</div>)}</div>}
     {organizing.length>0&&<div className="import-progress video-import-progress" data-testid="video-import-progress" role="status">{organizing.map(s=><div key={s.meetingId} data-stage={s.phase}><strong>영상 정리 · {s.metadata.title}</strong><span>{researchStatus(s)||s.message}</span><button onClick={()=>onOpen(s.meetingId)}>진행·결과 열기</button></div>)}</div>}

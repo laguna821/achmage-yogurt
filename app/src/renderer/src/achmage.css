@@ -163,3 +163,21 @@ html[data-skin] :focus-visible { outline-color:var(--focus); }
 .library-work-count { color:var(--muted);font-size:12px;margin:6px 0 18px; }
 @keyframes record-trail { to { --record-trail-angle:360deg; } }
 @media (prefers-reduced-motion:reduce) { .native-meeting-row[data-activity="active"]::after { animation:none;background:color-mix(in srgb,var(--accent) 35%,transparent); } }
+
+.iphone-settings .settings-row { flex-wrap: wrap; }
+.iphone-settings .settings-row-copy { flex: 1 1 230px; }
+.iphone-folder { overflow-wrap: anywhere; }
+.iphone-qr { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 14px 16px; border-top: 1px solid var(--line); }
+.iphone-qr img { display: block; background: #fff; border-radius: 6px; width: 168px; height: 168px; }
+.iphone-qr p { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+.iphone-inbox { border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; margin: 16px 0 24px; }
+.iphone-inbox header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.iphone-inbox h2 { display: flex; gap: 7px; align-items: center; margin: 0; font-size: 15px; font-weight: 650; }
+.iphone-inbox-status { margin: 8px 0; font-size: 13px; color: var(--muted); }
+.iphone-inbox-row { border-top: 1px solid var(--line); margin-top: 10px; padding: 10px 0 0; display: flex; gap: 8px 16px; flex-wrap: wrap; align-items: center; }
+.iphone-inbox-copy { display: grid; flex: 1 1 220px; min-width: 0; gap: 3px; overflow-wrap: anywhere; }
+.iphone-inbox-copy strong { font-size: 13px; }
+.iphone-inbox-copy small { color: var(--muted); }
+.iphone-inbox-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.iphone-inbox-row audio { flex: 1 0 100%; width: 100%; height: 36px; }
+.iphone-inbox > .workspace-button { margin-top: 12px; }

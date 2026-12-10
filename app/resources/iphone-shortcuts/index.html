@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Achmage Yogurt · 아이폰 녹음</title>
+  <style>
+    :root { color-scheme: light dark; --bg: #f1f6f6; --page: #fff; --ink: #12252c; --muted: #4e646b; --line: #ceddde; --accent: #006e68; --on-accent: #fff; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+    main { width: min(100% - 32px, 520px); margin: 32px auto; padding: 24px; background: var(--page); border: 1px solid var(--line); border-radius: 18px; }
+    h1 { margin: 0; font-size: 24px; letter-spacing: -.04em; }
+    p, li { margin: 0 0 12px; overflow-wrap: anywhere; }
+    ol { padding-inline-start: 20px; margin: 12px 0 0; }
+    .sub, .note { color: var(--muted); }
+    .sub { margin: 6px 0 20px; }
+    .download { display: grid; gap: 8px; }
+    .download a { display: block; border-radius: 10px; padding: 12px; background: var(--accent); color: var(--on-accent); text-decoration: none; font-weight: 650; text-align: center; }
+    a { color: var(--accent); }
+    a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    details { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
+    summary { cursor: pointer; font-weight: 620; }
+    .note { font-size: 14px; margin-top: 16px; }
+    [data-installable="true"] [data-guide-only], [data-installable="false"] [data-downloads] { display: none; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #101a1d; --page: #19262a; --ink: #e6f3f3; --muted: #adbec2; --line: #365058; --accent: #78ded2; --on-accent: #092523; }
+    }
+  </style>
+</head>
+<body data-installable="false">
+  <main>
+    <h1>아이폰에서 녹음하기</h1>
+    <p class="sub">Achmage Yogurt</p>
+    <div data-downloads>
+      <div class="download">
+        <a href="record.shortcut" download="Achmage 녹음.shortcut">Achmage 녹음 받기</a>
+        <a href="send.shortcut" download="Yogurt로 보내기.shortcut">Yogurt로 보내기 받기</a>
+      </div>
+      <ol>
+        <li>Safari의 다운로드 목록에서 받은 파일을 하나씩 열고 <strong>단축어 추가</strong>를 누릅니다.</li>
+        <li>보내기 단축어에서 PC Yogurt와 같은 Dropbox 폴더를 선택합니다.</li>
+        <li><strong>Achmage 녹음</strong>을 홈 화면에 추가하면 아이콘으로 녹음을 시작할 수 있습니다.</li>
+      </ol>
+    </div>
+    <div data-guide-only>
+      <p>이 빌드에서는 단축어 설정 안내를 제공하고 있습니다.</p>
+      <ol>
+        <li><a href="shortcuts://create-shortcut">단축어 만들기</a>를 열어 음성 메모의 <strong>녹음 생성</strong>을 넣고 이름을 <strong>Achmage 녹음</strong>으로 저장합니다.</li>
+        <li>새 단축어 <strong>Yogurt로 보내기</strong>에 <strong>파일 저장</strong> 동작을 넣습니다. 입력은 단축어 입력, 폴더는 PC와 같은 Dropbox 폴더로 고릅니다. 저장 위치 묻기와 덮어쓰기는 끕니다.</li>
+        <li>보내기 단축어의 세부사항에서 <strong>공유 시트에서 보기</strong>를 켜고 미디어와 파일을 받도록 설정합니다.</li>
+      </ol>
+    </div>
+    <p class="note">녹음을 멈춘 뒤 음성 메모에서 <strong>공유 → Yogurt로 보내기</strong>를 누릅니다. PC Yogurt의 <strong>받은 녹음</strong>에서 <strong>전사 + 정리</strong>를 시작하세요.</p>
+    <details>
+      <summary>폴더가 보이지 않을 때</summary>
+      <ol>
+        <li>Dropbox 앱에 로그인합니다. 파일 앱에서 둘러보기 → 더 보기 → 편집을 열고 Dropbox 위치를 켭니다.</li>
+        <li>보내기 단축어에서 폴더 설정을 건너뛰었다면, 단축어를 편집해 <strong>파일 저장</strong> 동작의 대상 폴더를 지정하세요.</li>
+        <li>공유 형식은 렌더링된 M4A를 선택합니다. 단축어를 사용할 수 없을 때는 <strong>파일에 저장</strong>으로 같은 Dropbox 폴더를 선택해도 됩니다.</li>
+      </ol>
+    </details>
+  </main>
+</body>
+</html>

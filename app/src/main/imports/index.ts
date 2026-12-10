@@ -2,8 +2,8 @@ import { readAudioReview } from '../asr/audioReview'
 import type { FileRequest } from '../asr/fileProcessor'
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { createHash,randomUUID } from 'node:crypto'
-import { createReadStream,existsSync,mkdirSync,readFileSync,readdirSync,renameSync,statSync,writeFileSync } from 'node:fs'
-import { copyFile } from 'node:fs/promises'
+import { constants,createReadStream,existsSync,mkdirSync,readFileSync,readdirSync,renameSync,statSync,writeFileSync } from 'node:fs'
+import { copyFile, rm } from 'node:fs/promises'
 import { basename,extname,join } from 'node:path'
 import type { Store } from '../store'
 import { importMaterial } from '../organizer/runtime'
@@ -53,7 +53,10 @@ export class ImportManager {
     if((!files.length&&!url)||files.length>2||files.filter(f=>f.kind==='media').length>1||files.filter(f=>f.kind==='transcript').length>1||url&&files.length)throw new Error('음성/동영상 1개와 전사 1개를 함께 넣거나 YouTube 링크를 입력하세요.')
     const start=Number(raw.start||0),end=raw.end==null||raw.end===0?undefined:Number(raw.end)
     if(!Number.isFinite(start)||start<0||end!==undefined&&(!Number.isFinite(end)||end<=start))throw new Error('영상 구간의 시작/종료 초를 확인하세요.')
-    const externalSource=raw.externalSource?.provider==='plaud'&&typeof raw.externalSource.id==='string'&&/^[a-zA-Z0-9_-]{1,160}$/.test(raw.externalSource.id)?{provider:'plaud' as const,id:raw.externalSource.id}:undefined
+    const source = raw.externalSource
+    const externalSource = source && (source.provider === 'plaud' || source.provider === 'iphone') &&
+      typeof source.id === 'string' && /^[a-zA-Z0-9_-]{1,160}$/.test(source.id)
+      ? { provider: source.provider, id: source.id } : undefined
     const j:ImportJob={autoOrganize:raw.autoOrganize===true,externalSource,video:url&&raw.video?videoOptions(raw.video):undefined,id:randomUUID(),title:typeof raw.title==='string'&&raw.title.trim()?raw.title.trim().slice(0,200):files[0]?.name.replace(/\.[^.]+$/,'')||'YouTube 영상',files,url,caption:!!raw.caption,start,end,stage:'queued',message:'가져오기를 기다리고 있습니다.',createdAt:Date.now(),updatedAt:Date.now()}
     this.save(j,'queued',j.message);if(!immediate)this.kick();return structuredClone(j)
   }
@@ -119,7 +122,18 @@ export class ImportManager {
     for(const [n,file]of j.files.entries()){
       if(signal.aborted)throw new Error('작업을 중단했습니다.')
       const dest=join(original,`${n}-${file.name}`)
-      if(!existsSync(dest)){this.save(j,'copying',file.name+' 원본을 보관하고 있습니다.');await copyFile(file.path,dest)}
+      if (!existsSync(dest) || statSync(dest).size !== file.bytes) {
+        this.save(j, 'copying', file.name + ' 원본을 보관하고 있습니다.')
+        const staged = dest + '.incoming'
+        try {
+          await copyFile(file.path, staged, constants.COPYFILE_FICLONE)
+          if (signal.aborted || !this.usable(j)) throw new Error('작업을 중단했습니다.')
+          if (statSync(staged).size !== file.bytes) throw new Error('원본 파일이 달라졌습니다. 다시 가져오세요.')
+          renameSync(staged, dest)
+        } finally {
+          await rm(staged, { force: true }).catch(() => {})
+        }
+      }
       if(!j.assets[n])j.assets[n]={name:basename(dest),bytes:statSync(dest).size,sha256:await hashFile(dest)}
       originals.push(dest)
     }

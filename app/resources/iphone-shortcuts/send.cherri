@@ -1,0 +1,35 @@
+#include 'actions/text'
+#include 'actions/documents'
+#define name Yogurt로 보내기
+#define color teal
+#define version 18
+#define from sharesheet
+#define inputs media, file
+#question destination "PC Yogurt에서 연결한 Dropbox의 iPhone Inbox 폴더를 선택하세요." ""
+
+action 'properties.files' fileProperty(variable file: 'WFInput', text property: 'WFContentItemPropertyName'): text
+
+action 'documentpicker.save' saveToInbox(variable file: 'WFInput', text folder: 'WFFolder') {
+    "WFAskWhereToSave": false,
+    "WFSaveFileOverwrite": false
+}
+
+const numberOfFiles = count(ShortcutInput)
+if numberOfFiles != 1 {
+    alert("음성 메모에서 녹음 한 개를 선택한 뒤 공유 → Yogurt로 보내기를 누르세요.")
+    stop()
+}
+
+const extension = fileProperty(ShortcutInput, 'File Extension')
+if extension != "m4a" {
+    alert("음성 메모의 공유 옵션에서 렌더링된 M4A 파일을 선택하세요.")
+    stop()
+}
+
+const originalName = fileProperty(ShortcutInput, 'Name')
+const stem = replaceText('(?i)[.]m4a$', "", originalName, false, true)
+const safeName = replaceText('[<>:"/\\|?*]', "_", stem, true, true)
+const suffix = randomNumber(100000000, 999999999)
+const copy = setName(ShortcutInput, "{safeName}--ay-{suffix}.m4a", true)
+saveToInbox(copy, destination)
+showNotification("전달 폴더에 저장했습니다. PC Yogurt에서 도착 여부를 확인하세요.", "Yogurt", false)

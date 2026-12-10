@@ -1,0 +1,12 @@
+#define name Achmage 녹음
+#define color teal
+#define glyph microphone
+#define version 18
+#define from search
+
+app VoiceMemos:'Voice Memos' 'com.apple.VoiceMemos' {
+    'RecordVoiceMemoIntent'
+}
+action #VoiceMemos.RecordVoiceMemoIntent startVoiceMemo(text ?title: 'name')
+
+startVoiceMemo()

@@ -1,6 +1,7 @@
 import { useRecordActivity } from '../useRecordActivity'
 import type { RecordActivity } from '../../../shared/activity'
 import { ImportWorkspace } from '../components/ImportWorkspace'
+import { IphoneInboxWorkspace } from '../components/IphoneRecording'
 import { LoadingContent } from '../components/LoadingContent'
 import { StartRecording } from '../components/StartRecording'
 import { Mic } from '../components/Icons'
@@ -27,7 +28,7 @@ const PAGE = 40
 const loadedCounts = new Map<string, number>()
 
 /** The workspace, backed by the existing meeting and calendar bridge. */
-export function Home({ open, openFolder, agendaJump, category }: { category?: 'video' | 'recording'; open: (id: string) => void; openFolder?: (id: string) => void; agendaJump?: { at: number } }) {
+export function Home({ open, openFolder, agendaJump, category, openIphoneSetup }: { openIphoneSetup?: () => void; category?: 'video' | 'recording'; open: (id: string) => void; openFolder?: (id: string) => void; agendaJump?: { at: number } }) {
   const past = usePastNotes(undefined, category)
   const day = useDay()
   const recording = past.cards?.find((c) => c.state === 'recording')
@@ -44,7 +45,9 @@ export function Home({ open, openFolder, agendaJump, category }: { category?: 'v
   return <div data-testid="home" className={calendar ? 'native-home' : 'native-home no-agenda'}>
     {category !== 'video' && <StartRecording testId="new-note" onGone={() => setCalendarRevision(revision => revision + 1)} />}
     <div className="native-library" ref={past.setRoot} tabIndex={-1}>
-      <ImportWorkspace onOpen={open}/><h1>{category === 'video' ? 'YouTube 영상' : category === 'recording' ? '녹음·전사' : '전체 기록'}</h1>
+      <ImportWorkspace onOpen={open} onIphoneSetup={category !== 'video' ? openIphoneSetup : undefined} />
+      {category !== 'video' && <IphoneInboxWorkspace open={open} />}
+      <h1>{category === 'video' ? 'YouTube 영상' : category === 'recording' ? '녹음·전사' : '전체 기록'}</h1>
       <LoadingContent pending={!past.cards} testId="meetings-loading" skeleton={<MeetingListLoading />} className="library-load">{noMeetings ? <section data-testid="past-empty" className="library-empty empty-state"><div className="empty-state-content">
         <div className="empty-tile"><FileText size={28} strokeWidth={1.5} aria-hidden="true" /></div><h2>{t('Your notes will show up here')}</h2>
         <p>{category === 'video' ? 'YouTube 정리에서 링크를 넣으면 여기에 모입니다.' : '녹음하거나 음성·전사 파일을 가져오면 여기에 모입니다.'}</p>

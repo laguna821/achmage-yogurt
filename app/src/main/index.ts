@@ -90,6 +90,8 @@ import { hookMcp } from './mcp'
 import { startedHidden } from './mcp/paths'
 import { deleteRecording } from './deleteRecording'
 import { AUDIO_SCHEME, audioExts, createAudioHandler, trackFile, type AudioExt } from './audio'
+import { IphoneInbox } from './iphone/inbox'
+import { hookIphoneInbox } from './iphone/ipc'
 import { helperDecode, wavDecode } from './asr/backfill'
 import { finishQuit, hookUpdates, isPreviewBuild, updateOfferChanged, updatesOn } from './updates'
 import type { NoteSaveResult, StartResult } from '../shared/types'
@@ -642,6 +644,7 @@ app.whenReady().then(async () => {
   })
   const organizerHost = !isFake() ? createOrganizerHost(userDataDir(), (existsSync(join(process.resourcesPath, 'achmage-transcript')) ? join(process.resourcesPath, 'achmage-transcript') : join(__dirname, '../../resources/achmage-transcript')), (id): id is string => isId(id) && !!store.meeting(id), state => { activity.organizer(state); win?.webContents.send('organizer:changed', state) }) : undefined
   let importer: ImportManager | undefined
+  let iphoneInbox: IphoneInbox | undefined
   let plaudHost: ReturnType<typeof hookPlaud> | undefined
   const videoSources = new VideoSources(userDataDir(), () => importer?.list())
   let videoHost: ReturnType<typeof createVideoHost> | undefined
@@ -766,7 +769,15 @@ app.whenReady().then(async () => {
   const audioKinds: AudioExt[] = isFake() && process.env.YOGURT_FAKE_AUDIO_M4A === '1' ? ['m4a'] : audioExts(process.platform, isFake())
   const meetingDir = (id: string) => join(userDataDir(), 'meetings', id)
   const finishedMeeting = (id: string) => { const m = store.meeting(id); return !!m && m.state !== 'recording' }
-  protocol.handle(AUDIO_SCHEME, createAudioHandler({ dirOf: meetingDir, known: finishedMeeting, ready: async (id) => { await rejoined; await recordingSettled(id); if (isFake()) await waitForFakeAudioMetadata() }, exts: audioKinds }))
+  const meetingAudio = createAudioHandler({ dirOf: meetingDir, known: finishedMeeting, ready: async (id) => { await rejoined; await recordingSettled(id); if (isFake()) await waitForFakeAudioMetadata() }, exts: audioKinds })
+  const inboxAudio = createAudioHandler({
+    dirOf: id => iphoneInbox!.playbackDir(id)!, known: id => !!iphoneInbox?.playbackDir(id),
+    ready: async () => {}, exts: ['m4a'],
+  })
+  protocol.handle(AUDIO_SCHEME, request => {
+    const id = new URL(request.url).hostname
+    return iphoneInbox?.playbackDir(id) ? inboxAudio(request) : meetingAudio(request)
+  })
   ipcMain.handle('audio:delete', (_e, id: unknown) => isId(id) ? removeRecording(id) : 'missing')
   ipcMain.handle('audio:tracks', async (_e, id: unknown) => {
     if (!isId(id) || !finishedMeeting(id)) return []
@@ -869,7 +880,16 @@ app.whenReady().then(async () => {
     }else if(autoOrganize&&!notes.view(id).enhanced){
       void notes.writeAgain(id).catch(e=>console.error('자동 정리 시작 실패',e))
     }
-  }, root: userDataDir(), store, window: () => win, changed: () => { win?.webContents.send('meetings:changed'); }, available: () => setup.state.phase === 'ready' && !!setup.installed()?.asr && !activeMeeting() && !backfilling, recording: () => !!activeMeeting() || backfilling, transcribe: transcribeRecorded, transcribeFile:transcribeAudioFile })
+  }, root: userDataDir(), store, window: () => win, changed: () => { win?.webContents.send('meetings:changed'); }, available: () => setup.state.phase === 'ready' && !!setup.installed()?.asr && !activeMeeting() && !backfilling, recording: () => !!activeMeeting() || backfilling, transcribe: transcribeRecorded, transcribeFile: isFake() ? undefined : transcribeAudioFile })
+  iphoneInbox = new IphoneInbox({
+    root: userDataDir(), imports: importer, notesStatus: id => notes.view(id).status,
+    organize: async id => { await notes.writeAgain(id) },
+    changed: () => win?.webContents.send('iphone-inbox:changed'),
+  })
+  hookIphoneInbox(iphoneInbox, {
+    root: userDataDir(), settingsFile, window: () => win,
+    setupAssets: app.isPackaged ? join(process.resourcesPath, 'iphone-shortcuts') : join(__dirname, '../../resources/iphone-shortcuts'),
+  })
   plaudHost = hookPlaud(userDataDir(), importer, (id,participants,materials,notice) => {
     const organizer=organizerHost?.organizer;if(!organizer)return
     const state=organizer.get(id)

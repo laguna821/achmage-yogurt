@@ -1,6 +1,6 @@
 {
   "name": "@yogurt/app",
-  "version": "0.6.3-achmage.2",
+  "version": "0.6.3-achmage.3",
   "private": true,
   "type": "module",
   "main": "out/main/index.js",
@@ -70,6 +70,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "tailwindcss": "4.3.3",
+    "uqr": "0.1.3",
     "typescript": "5.9.3",
     "vite": "8.3.4",
     "vitest": "5.0.4",

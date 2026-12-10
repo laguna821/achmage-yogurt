@@ -15,6 +15,20 @@ const api: YogurtApi = {
   versions: { restore: (id,revision,expected) => ipcRenderer.invoke('versions:restore',id,revision,expected), list: id => ipcRenderer.invoke('versions:list',id), read: (id,revision) => ipcRenderer.invoke('versions:read',id,revision), candidate: id => ipcRenderer.invoke('versions:candidate',id), accept: (id,expected) => ipcRenderer.invoke('versions:accept',id,expected) },
   plaud: { status: () => ipcRenderer.invoke('plaud:status'), connect: () => ipcRenderer.invoke('plaud:connect'), disconnect: () => ipcRenderer.invoke('plaud:disconnect'), list: page => ipcRenderer.invoke('plaud:list',page), import: (id, options) => ipcRenderer.invoke('plaud:import',id,options), cancel: () => ipcRenderer.invoke('plaud:cancel') },
   imports: { audioReview:id=>ipcRenderer.invoke('imports:audio-review',id), dismiss: id => ipcRenderer.invoke('imports:dismiss', id), dismissFinished: () => ipcRenderer.invoke('imports:dismiss-finished'), info: id => ipcRenderer.invoke('imports:info',id), pick: () => ipcRenderer.invoke('imports:pick'), describe: paths => ipcRenderer.invoke('imports:describe', paths), filePath: file => webUtils.getPathForFile(file), start: request => ipcRenderer.invoke('imports:start', request), list: () => ipcRenderer.invoke('imports:list'), cancel: id => ipcRenderer.invoke('imports:cancel', id), retry: id => ipcRenderer.invoke('imports:retry', id), tools: () => ipcRenderer.invoke('imports:tools'), onChange: cb => { const fn = (_e: unknown, jobs: import('../shared/imports').ImportJob[]) => cb(jobs); ipcRenderer.on('imports:changed', fn); return () => { ipcRenderer.removeListener('imports:changed', fn) } } },
+  iphoneInbox: {
+    state: () => ipcRenderer.invoke('iphone-inbox:state'),
+    chooseFolder: () => ipcRenderer.invoke('iphone-inbox:choose-folder'),
+    disconnect: () => ipcRenderer.invoke('iphone-inbox:disconnect'),
+    setAutoOrganize: on => ipcRenderer.invoke('iphone-inbox:auto-organize', on),
+    scan: () => ipcRenderer.invoke('iphone-inbox:scan'),
+    process: id => ipcRenderer.invoke('iphone-inbox:process', id),
+    setupLink: () => ipcRenderer.invoke('iphone-inbox:setup-link'),
+    onChange: callback => {
+      const listener = () => callback()
+      ipcRenderer.on('iphone-inbox:changed', listener)
+      return () => { ipcRenderer.off('iphone-inbox:changed', listener) }
+    },
+  },
   appearance: { get: () => ipcRenderer.invoke('appearance:get'), set: patch => ipcRenderer.invoke('appearance:set', patch), onChange: cb => { const fn = (_e: unknown, s: import('../shared/appearance').Appearance) => cb(s); ipcRenderer.on('appearance:changed', fn); return () => { ipcRenderer.removeListener('appearance:changed', fn) } } },
   organizer: {
     vault: {get:()=>ipcRenderer.invoke('sources:vault'),choose:()=>ipcRenderer.invoke('sources:choose-vault'),clear:()=>ipcRenderer.invoke('sources:clear-vault')},
