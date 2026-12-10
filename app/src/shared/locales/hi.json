@@ -136,7 +136,9 @@
   "Empty the Trash?": "ट्रैश खाली करें?",
   "English": "अंग्रेज़ी",
   "English only": "सिर्फ़ अंग्रेज़ी",
-  "English only is faster and more accurate. Pick Multi-language for meetings in other languages.": "सिर्फ़ अंग्रेज़ी तेज़ और ज़्यादा सटीक है। दूसरी भाषाओं वाली मीटिंग के लिए बहुभाषी चुनें।",
+  "Korean": "कोरियाई",
+  "Skip language detection": "भाषा की पहचान छोड़ें",
+  "Choose Korean or English to skip language detection. Use Multi-language to detect automatically.": "भाषा की पहचान छोड़ने के लिए कोरियाई या अंग्रेज़ी चुनें। भाषा की अपने आप पहचान करने के लिए “बहुभाषी” चुनें।",
   "Everyone else": "बाकी सभी",
   "Expand sidebar": "साइडबार बड़ा करें",
   "Exported {count} meetings": {

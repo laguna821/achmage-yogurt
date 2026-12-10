@@ -1,3 +1,4 @@
+import { isOwnMicVoice } from '../../../shared/speaker'
 import { AudioReview } from './AudioReview'
 import { citationTargetIndex } from '../../../shared/citations'
 import { SPEAKER_COLORS } from '../../../shared/speakerColors'
@@ -26,7 +27,51 @@ const STICK_PX = 24
 const HANDS_OFF_MS = 400
 
 /** You on the mic; on the other side the name the call app showed talking, Them when it showed none */
-const who = (l: { track: string; speaker?: string | null }): string => (l.track === 'me' ? t('You') : l.speaker || t('Them'))
+const who = (l: { track: string; speaker?: string | null }): string => (isOwnMicVoice(l) ? t('You') : l.speaker || t('Them'))
+
+function RerunRecording({ id }: { id: string }) {
+  const [info, setInfo] = useState<Awaited<ReturnType<typeof window.yogurt.nano.rerunInfo>>>()
+  const [busy, setBusy] = useState(false), [error, setError] = useState('')
+  useEffect(() => {
+    let current = true, sequence = 0, importState = '', noteState = ''
+    const load = async () => {
+      const ticket = ++sequence
+      try {
+        const next = await window.yogurt.nano.rerunInfo(id)
+        if (current && ticket === sequence) setInfo(next)
+      } catch (e) { if (current && ticket === sequence) setError(String(e)) }
+    }
+    void load()
+    const offFinal = window.yogurt.nano.onFinal((meetingId, job) => {
+      if (id !== meetingId) return
+      if (job && job.state !== 'failed') { sequence++; setInfo({ available: false, message: '이 기록에 최종 전사 작업이 있습니다.' }) }
+      else void load()
+    })
+    const offAudio = window.yogurt.audio.onDeleted(meetingId => { if (id === meetingId) void load() })
+    const offImports = window.yogurt.imports.onChange(jobs => {
+      const job = jobs.find(j => j.meetingId === id)
+      const status = job ? job.stage + '/' + (job.audioStatus ?? '') : ''
+      if (status !== importState) { importState = status; void load() }
+    })
+    const offNotes = window.yogurt.notes.onChange(note => {
+      if (id === note.meetingId && note.status !== noteState) { noteState = note.status; void load() }
+    })
+    return () => { current = false; offFinal(); offAudio(); offImports(); offNotes() }
+  }, [id])
+  if (!info && !error) return null
+  const rerun = async () => {
+    setBusy(true); setError('')
+    try { await window.yogurt.nano.rerun(id) } catch (e) { setError(String(e)) } finally { setBusy(false) }
+  }
+  return <div className="mx-4 my-2 flex flex-wrap items-center gap-2 text-sm" data-testid="rerun-recording">
+    <button className="bar-btn" disabled={!info?.available || busy} onClick={() => void rerun()}>원음으로 다시 전사</button>
+    <span className="text-muted">{info?.message}</span>
+    {info?.canImport && <button className="bar-btn" onClick={() => {
+      sessionStorage.setItem('open-original-import', '1'); window.yogurt.nav.go('')
+    }}>원본 가져오기</button>}
+    {error && <span role="alert">{error}</span>}
+  </div>
+}
 
 /** The lines of a meeting, live while it records; `live` holds the lines that arrived while watching */
 function useLines(id: string) {
@@ -157,7 +202,17 @@ export function Transcript({ id, recording, inline = false, active = true, onClo
 }) {
   const { lines: allLines, live, loaded } = useLines(id)
   const [untimed,setUntimed]=useState(false)
-  useEffect(()=>{let active=true;setUntimed(false);void window.yogurt.imports.info(id).then(info=>{if(active)setUntimed(info?.timed===false)});return()=>{active=false}},[id])
+  useEffect(() => {
+    let current = true, sequence = 0
+    setUntimed(false)
+    const load = () => {
+      const ticket = ++sequence
+      void window.yogurt.imports.info(id).then(info => { if (current && ticket === sequence) setUntimed(info?.timed === false) })
+    }
+    load()
+    const off = window.yogurt.nano.onFinal((meetingId, job) => { if (meetingId === id && !job) load() })
+    return () => { current = false; off() }
+  }, [id])
   const loadingPhase = useLoadingState(!loaded)
   const { live: liveSaid, previewed } = useLive(id, recording)
   // the mic's copy of the call (hidden as an echo) never shows
@@ -361,6 +416,7 @@ export function Transcript({ id, recording, inline = false, active = true, onClo
   return (
     <Surface style={{ '--playback-inset': `${playbackInset}px` } as CSSProperties} data-testid="transcript-panel" data-untimed={untimed||undefined} aria-label={t('Transcript')} onKeyDown={(e) => { if (!inline && e.key === 'Escape') { e.stopPropagation(); onClose?.() } }}
       className={inline ? 'transcript-inline' : 'chat-in pointer-events-auto absolute inset-x-0 bottom-1 z-20 mx-auto flex h-[min(44vh,480px)] w-[min(720px,calc(100%-48px))] flex-col rounded-xl border border-line bg-float shadow-[var(--shadow)]'}>
+      {!recording && <RerunRecording key={id} id={id}/>}
       <AudioReview id={id} playable={playable} play={ms=>player.current?.playFrom(ms)}/>
       {untimed&&<p className="import-timing-notice">기존 전사에 시간 정보가 없습니다. 음성과 문장의 위치를 연결하지 않았습니다.</p>}
       {active && (toolbar ? createPortal(tools, toolbar) : tools)}
@@ -372,7 +428,7 @@ export function Transcript({ id, recording, inline = false, active = true, onClo
           {drawn.earlier > 0 && <li className="flex justify-center"><button data-testid="transcript-earlier" onClick={() => { stick.current = false; setShowAll(true) }} className="ghost-btn !px-2 !py-1 text-xs text-muted">{t('Show earlier lines')}</button></li>}
           {drawn.runs.map(run => <Fragment key={run.k}>
             {turns(run.lines).map((turn) => {
-            const me = turn[0].track === 'me', first = turn[0]
+            const me = isOwnMicVoice(turn[0]), first = turn[0]
             const color = me || !('speakerColor' in first) ? undefined : first.speakerColor
             // a name comes with the first final line; until then its place is kept, so nothing moves when it shows
             const named = turn.some((x) => !('live' in x))

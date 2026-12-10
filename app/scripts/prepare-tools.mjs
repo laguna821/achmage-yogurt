@@ -1,10 +1,12 @@
 // Prepare offline runtimes for this build host. Never include credentials or a user profile.
 import {createHash} from 'node:crypto'
+import {prepareNano} from './prepare-nano.mjs'
 import {chmodSync,copyFileSync,cpSync,existsSync,mkdirSync,readFileSync,readdirSync,rmSync,writeFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {dirname,join,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {createRequire} from 'node:module'
+import { prepareBundledNode } from './prepare-bundled-node.mjs'
 const require=createRequire(import.meta.url),root=resolve(dirname(fileURLToPath(import.meta.url)),'..'),tools=join(root,'resources/tools'),staging=join(root,'.tool-staging')
 mkdirSync(tools,{recursive:true});mkdirSync(staging,{recursive:true})
 const win=process.platform==='win32',suffix=win?'.exe':'',records=[]
@@ -16,12 +18,21 @@ async function download(url,file,sha){
   const b=Buffer.from(await(await get(url)).arrayBuffer());if(createHash('sha256').update(b).digest('hex')!==sha)throw new Error('Checksum mismatch: '+url);writeFileSync(file,b)
 }
 const run=(bin,args,opts={})=>execFileSync(bin,args,{stdio:'inherit',...opts})
+const nodeRecord=await prepareBundledNode(root)
+if(process.argv.includes('--node-only')){
+  const manifestFile=join(tools,'manifest.json')
+  const manifest=JSON.parse(readFileSync(manifestFile,'utf8'))
+  if(manifest.platform!==process.platform||manifest.arch!==process.arch)throw new Error('Runtime manifest does not match this host')
+  manifest.records=[...manifest.records.filter(r=>r.name!=='node'),nodeRecord]
+  writeFileSync(manifestFile,JSON.stringify(manifest,null,2)+'\n')
+  console.log('Updated '+nodeRecord.source)
+  process.exit(0)
+}
 const ff=require('ffmpeg-static')
 if(!existsSync(ff))run(process.execPath,[join(dirname(require.resolve('ffmpeg-static')),'install.js')])
 copy(ff,'ffmpeg','ffmpeg-static '+require('ffmpeg-static/package.json').version)
 copy(require('ffprobe-static').path,'ffprobe','ffprobe-static '+require('ffprobe-static/package.json').version)
-// A real Node runtime is required: packaged Electron deliberately disables ELECTRON_RUN_AS_NODE.
-copy(process.execPath,'node','Node.js '+process.version)
+records.push(nodeRecord)
 const yt=await(await get('https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest')).json()
 const ytName=win?'yt-dlp.exe':process.platform==='darwin'?'yt-dlp_macos':'yt-dlp_linux'
 const sums=await(await get(yt.assets.find(a=>a.name==='SHA2-256SUMS').browser_download_url)).text()
@@ -56,4 +67,5 @@ for(const [src,name]of [[ff+'.LICENSE','FFMPEG-BINARY-LICENSE'],[ff+'.README','F
 for(const [url,name]of [['https://raw.githubusercontent.com/openai/codex/rust-v0.171.0/LICENSE','CODEX-LICENSE'],['https://raw.githubusercontent.com/yt-dlp/yt-dlp/'+yt.tag_name+'/LICENSE','YT-DLP-LICENSE']])writeFileSync(join(license,name),await(await get(url)).text())
 writeFileSync(join(license,'NOTICE.txt'),'Runtime notices: yt-dlp (Unlicense, bundled dependencies retain their licenses); Node.js (MIT and bundled notices); CPython standalone (Python license and bundled notices); Codex (Apache-2.0); FFmpeg binary licensing follows ffmpeg-static build (GPL components may apply). Source versions and SHA256 are in tools/manifest.json.\n')
 writeFileSync(join(tools,'manifest.json'),JSON.stringify({platform:process.platform,arch:process.arch,preparedAt:new Date().toISOString(),records},null,2)+'\n')
+await prepareNano(process.platform, process.arch, join(root, 'resources'), join(staging, 'nano'))
 console.log('Prepared runtime tools for '+process.platform+'/'+process.arch)

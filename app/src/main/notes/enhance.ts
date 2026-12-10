@@ -1,3 +1,4 @@
+import { isOwnMicVoice } from '../../shared/speaker'
 import type { Person, Segment } from '../store'
 import { LOCALES } from '../../shared/i18n'
 import { respell, spellingLine, type MeetingWords } from '../vocab'
@@ -45,7 +46,7 @@ export function languageName(code: string | null | undefined): string {
 
 /** "You: …" for the mic, "<Name>: …" for the other side when the call app showed who talked, "Them: …" otherwise */
 export function transcriptText(segments: Segment[]): string {
-  const who = (s: Segment) => (s.track === 'me' ? 'You' : s.speaker || 'Them')
+  const who = (s: Segment) => (isOwnMicVoice(s) ? 'You' : s.speaker || 'Them')
   const turns: Array<{ who: string; text: string }> = []
   for (const s of segments) {
     const w = who(s)

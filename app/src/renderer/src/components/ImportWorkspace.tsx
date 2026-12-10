@@ -15,6 +15,11 @@ export function ImportWorkspace({ onOpen, onIphoneSetup }: { onOpen: (id: string
   const [video,setVideo]=useState<VideoOptions>({...defaultVideoOptions}),[model,setModel]=useState('')
   useEffect(()=>{void window.yogurt.settings.get().then(s=>setVideo(v=>v.diagrams?v:{...v,diagrams:s.diagrams})).catch(()=>{})},[])
   const [videoJobs,setVideoJobs]=useState<VideoState[]>([])
+  useEffect(() => {
+    if (sessionStorage.getItem('open-original-import') === '1') {
+      sessionStorage.removeItem('open-original-import'); setOpen(true)
+    }
+  }, [])
   const [tools,setTools]=useState<{name:string;ready:boolean;version:string}[]>([])
   useEffect(()=>{void window.yogurt.imports.list().then(setJobs);return window.yogurt.imports.onChange(setJobs)},[])
   useEffect(()=>{let current=true;void Promise.all(jobs.filter(j=>j.url&&j.meetingId&&j.stage==='done').slice(0,10).map(j=>window.yogurt.video.get(j.meetingId!).catch(()=>undefined))).then(states=>{if(current)setVideoJobs(previous=>{const merged=new Map(previous.map(s=>[s.meetingId,s]));for(const state of states)if(state&&(!merged.has(state.meetingId)||merged.get(state.meetingId)!.updatedAt<=state.updatedAt))merged.set(state.meetingId,state);return [...merged.values()]})});return()=>{current=false}},[jobs])

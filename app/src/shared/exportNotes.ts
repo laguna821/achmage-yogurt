@@ -3,6 +3,7 @@
  * Markdown file with the notes and the transcript. Built from the same document the editor uses (markdown.ts), so
  * what is copied is what is shown. The person's own words keep their text, not their styling.
  */
+import { isOwnMicVoice } from './speaker'
 import { language, t } from './i18n'
 import { docToMd, escapeText, mdToDoc, type PMNode } from './markdown'
 import { clock, turns } from './transcript'
@@ -102,7 +103,7 @@ export function transcriptClipboard(lines: Segment[]): { text: string; html: str
 // ---------- transcript ----------
 
 /** Who said a line: You on the mic; on the other side the name the call showed, Them when it showed none */
-export const whoSaid = (l: Pick<Segment, 'track' | 'speaker'>): string => (l.track === 'me' ? t('You') : l.speaker || t('Them'))
+export const whoSaid = (l: Pick<Segment, 'track' | 'speaker'>): string => (isOwnMicVoice(l) ? t('You') : l.speaker || t('Them'))
 
 const text = (s: string, bold = false): PMNode => (bold ? { type: 'text', text: s, marks: [{ type: 'bold' }] } : { type: 'text', text: s })
 const para = (...content: PMNode[]): PMNode => (content.length ? { type: 'paragraph', content } : { type: 'paragraph' })

@@ -1,15 +1,45 @@
-import {existsSync,readFileSync} from 'node:fs'
+import {existsSync,readFileSync,statSync} from 'node:fs'
 import {join} from 'node:path'
 import type {AudioReview} from '../../shared/audioReview'
 import type {Evidence} from '../../shared/organizer'
 
+function fromJson<T>(path:string):T|undefined {
+  try { return JSON.parse(readFileSync(path,'utf8')) as T } catch { return undefined }
+}
+function runDir(dir:string, marker:'current'|'pending') {
+  const key=fromJson<{run:string}>(join(dir,'nano',marker+'.json'))?.run
+  if(typeof key==='string' && /^[a-f0-9]{64}$/.test(key))return join(dir,'nano',key)
+}
+function versionFile(dir:string, version:'previous'|'alternative') {
+  const locations=[runDir(dir,'pending'),runDir(dir,'current'),join(dir,'legacy-speakers')]
+  for(const sub of locations) {
+    if(!sub)continue
+    const file=join(sub,version+'.json')
+    if(existsSync(file) && statSync(file).size>2)return file
+  }
+}
+export function readAudioVersion(root:string,id:string,version:unknown):string {
+  if(!/^[a-f0-9-]{36}$/.test(id)||!(version==='previous'||version==='alternative'))throw new Error('전사 버전을 확인하세요.')
+  const file=versionFile(join(root,'meetings',id,'audio-pipeline'),version)
+  if(!file)return ''
+  const rows=fromJson<{speaker:string|null;text:string}[]>(file)
+  return (rows??[]).map(row=>row.speaker?row.speaker+' · '+row.text:row.text).join('\n')
+}
 export function readAudioReview(root:string,id:string):AudioReview {
-  if(!/^[a-f0-9-]{36}$/.test(id))return {exists:false,items:[],total:0,complete:false}
+  const empty={exists:false,items:[],total:0,complete:false}
+  if(!/^[a-f0-9-]{36}$/.test(id))return empty
   const dir=join(root,'meetings',id,'audio-pipeline')
-  try{
-    const review=JSON.parse(readFileSync(join(dir,'review.json'),'utf8')) as AudioReview
-    return {exists:true,items:review.items.slice(0,50),total:review.total,complete:existsSync(join(dir,'result.json'))}
-  }catch{return {exists:false,items:[],total:0,complete:false}}
+  const current=runDir(dir,'current'),pending=runDir(dir,'pending')
+  const legacy=fromJson<{profile?:string;complete:boolean}>(join(dir,'result.json'))?.profile==='acoustic-file-v1'
+  const nano=current ?? (legacy ? undefined : pending)
+  const final=nano?fromJson<{speakerCount?:number|null}>(join(nano,'final.json')):undefined
+  const combined=fromJson<AudioReview & {run?:string}>(join(dir,'review.json'))
+  const review=nano ? (combined?.run && nano.endsWith(combined.run) ? combined : fromJson<AudioReview>(join(nano,'review.json'))) : combined
+  if(!review && !nano && !pending)return empty
+  return {exists:true,items:review?.items.slice(0,50)??[],total:review?.total??0,
+    complete:nano?!!final:legacy,engine:nano?'nano':'whisper',speakerCount:final?.speakerCount??review?.speakerCount,
+    speakersAvailable:nano?!!final:legacy&&(existsSync(join(dir,'audio.f32'))||existsSync(join(dir,'legacy-speakers','speaker-features-v1.npz'))),
+    previous:!!versionFile(dir,'previous'),alternative:!!versionFile(dir,'alternative')}
 }
 export function audioReviewEvidence(root:string,id:string):Evidence|undefined{
   const review=readAudioReview(root,id)

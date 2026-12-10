@@ -136,7 +136,9 @@
   "Empty the Trash?": "Çöp Sepeti boşaltılsın mı?",
   "English": "İngilizce",
   "English only": "Yalnızca İngilizce",
-  "English only is faster and more accurate. Pick Multi-language for meetings in other languages.": "Yalnızca İngilizce daha hızlı ve daha doğrudur. Başka dillerdeki toplantılar için Çok dilli’yi seçin.",
+  "Korean": "Korece",
+  "Skip language detection": "Dil algılamayı atla",
+  "Choose Korean or English to skip language detection. Use Multi-language to detect automatically.": "Dil algılamayı atlamak için Korece veya İngilizceyi seçin. Dilin otomatik olarak algılanması için “Çok dilli” seçeneğini kullanın.",
   "Everyone else": "Diğer herkes",
   "Expand sidebar": "Kenar çubuğunu genişlet",
   "Exported {count} meetings": {

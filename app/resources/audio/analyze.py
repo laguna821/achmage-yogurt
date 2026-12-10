@@ -13,10 +13,25 @@ from pathlib import Path
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--pcm', required=True)
+    parser.add_argument('--pcm')
+    parser.add_argument('--features', type=Path)
+    parser.add_argument('--baseline', type=Path)
     parser.add_argument('--out', required=True)
+    parser.add_argument('--speakers', type=int, choices=range(1, 33))
     args = parser.parse_args()
     os.umask(0o077)
+    out = Path(args.out)
+    def save(result):
+        temp = out.with_suffix('.tmp')
+        temp.write_text(json.dumps(result), encoding='utf8')
+        temp.replace(out)
+
+    from speaker_cache import clustered, write_features
+    if not args.pcm:
+        if not args.features:
+            parser.error('--pcm or --features is required')
+        save(clustered(args.features, args.speakers))
+        return
     import numpy as np
     import sherpa_onnx as s
     models = Path(__file__).parent
@@ -27,6 +42,14 @@ def main():
     pcm = np.memmap(args.pcm, dtype='<f4', mode='r')
     if not len(pcm):
         raise RuntimeError('Empty recording')
+    if args.baseline:
+        if not args.features:
+            parser.error('--baseline requires --features')
+        earlier = json.loads(args.baseline.read_text(encoding='utf8'))
+        previous = args.baseline.stem.removeprefix('speakers-')
+        write_features(args.features, pcm, earlier, None if previous in ('auto', 'analysis') else int(previous), models / 'embedding.onnx')
+        save(clustered(args.features, args.speakers))
+        return
     def progress(stage, percent):
         print(json.dumps(dict(stage=stage, percent=round(percent))), flush=True)
     config = s.VadModelConfig()
@@ -66,7 +89,7 @@ def main():
                 pyannote=s.OfflineSpeakerSegmentationPyannoteModelConfig(model=str(models / 'segmentation.onnx')),
                 num_threads=2, provider='cpu'),
             embedding=s.SpeakerEmbeddingExtractorConfig(model=str(models / 'embedding.onnx'), num_threads=2, provider='cpu'),
-            clustering=s.FastClusteringConfig(num_clusters=-1, threshold=0.5),
+            clustering=s.FastClusteringConfig(num_clusters=args.speakers or -1, threshold=0.5),
             min_duration_on=0.1, min_duration_off=0.35)
         if not config.validate():
             raise RuntimeError('Invalid speaker analysis configuration')
@@ -82,10 +105,13 @@ def main():
         for r in diar.process(pcm, callback=callback).sort_by_start_time():
             speakers.append(dict(startMs=round(r.start * 1000), endMs=round(r.end * 1000), speaker=int(r.speaker)))
     result = dict(version=1, durationMs=len(pcm) / 16, speech=speech, speakers=speakers)
-    out = Path(args.out)
-    temp = out.with_suffix('.tmp')
-    temp.write_text(json.dumps(result), encoding='utf8')
-    temp.replace(out)
+    if args.features:
+        if speech:
+            del diar
+            gc.collect()
+        progress('speaker-features', 0)
+        write_features(args.features, pcm, result, args.speakers, models / 'embedding.onnx')
+    save(result)
     progress('complete', 100)
 
 if __name__ == '__main__':

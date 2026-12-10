@@ -136,7 +136,9 @@
   "Empty the Trash?": "Vil du tømme papirkurven?",
   "English": "Engelsk",
   "English only": "Kun engelsk",
-  "English only is faster and more accurate. Pick Multi-language for meetings in other languages.": "Kun engelsk er hurtigere og mere præcist. Vælg Flersproget til møder på andre sprog.",
+  "Korean": "Koreansk",
+  "Skip language detection": "Spring sproggenkendelse over",
+  "Choose Korean or English to skip language detection. Use Multi-language to detect automatically.": "Vælg koreansk eller engelsk for at springe sproggenkendelsen over. Vælg »Flersproget« for at genkende sproget automatisk.",
   "Everyone else": "Alle andre",
   "Expand sidebar": "Vis indholdsoversigt",
   "Exported {count} meetings": {

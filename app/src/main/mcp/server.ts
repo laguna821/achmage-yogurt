@@ -1,3 +1,4 @@
+import { isOwnMicVoice } from '../../shared/speaker'
 import type { Meeting, Store } from '../store'
 
 /**
@@ -60,7 +61,7 @@ export function createMcp(d: McpDeps): Mcp {
     if (!m || m.trashedAt != null) throw new Refusal(`No meeting with id ${JSON.stringify(v ?? null)}. list_meetings or search gives the ids.`)
     return m
   }
-  const who = (speaker: string | null, track: Track) => (track === 'me' || speaker === 'me' ? d.me() || 'You' : speaker || 'Them')
+  const who = (speaker: string | null, track: Track) => (isOwnMicVoice({track,speaker}) || speaker === 'me' ? d.me() || 'You' : speaker || 'Them')
 
   const tools: Record<string, (a: Record<string, unknown>) => Promise<string>> = {
     async list_meetings(a) {
@@ -80,7 +81,7 @@ export function createMcp(d: McpDeps): Mcp {
     async get_transcript(a) {
       const m = meetingOf(a.id)
       const lines = d.store.segments(m.id)
-      if (a.format === 'lines') return JSON.stringify(lines.map((s) => ({ start_ms: s.startMs, end_ms: s.endMs, speaker: who(s.speaker, s.track), is_me: s.track === 'me', text: s.text })), null, 2)
+      if (a.format === 'lines') return JSON.stringify(lines.map((s) => ({ start_ms: s.startMs, end_ms: s.endMs, speaker: who(s.speaker, s.track), is_me: isOwnMicVoice(s), text: s.text })), null, 2)
       return lines.map((s) => `[${clock(s.startMs)}] ${who(s.speaker, s.track)}: ${s.text}`).join('\n') || 'Nothing was transcribed in this meeting.'
     },
     async search(a) {

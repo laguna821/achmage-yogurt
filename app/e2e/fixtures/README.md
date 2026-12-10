@@ -19,3 +19,13 @@ sha256 of the source mp3s: `6cb289fa9a13cfc94b18e8a89159da687c60db88c2b6377311f9
 
 The speed check's clip, `app/resources/speed/clip.wav`, is John F. Kennedy's inaugural address (1961), a work of the
 United States government and in the public domain; its source is in `app/resources/speed/README.txt`.
+
+The Nano installer smoke uses a 7.020-second natural Korean recording from **Google FLEURS**, release revision `70bb2e84b976b7e960aa89f1c648e09c59f894dd`, Korean test sample 1746. The original file is `test/2235005105543451962.wav`. Credit Alexis Conneau and colleagues, Google Research, and the FLEURS Korean speakers. The recording and this FLAC conversion are distributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Dataset card](https://huggingface.co/datasets/google/fleurs/blob/70bb2e84b976b7e960aa89f1c648e09c59f894dd/README.md) · [Korean test split](https://huggingface.co/datasets/google/fleurs/tree/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data/ko_kr)
+
+The reference transcript is “식물들은 태양을 이용한 광합성을 통해 자신들의 음식을 만들고, 또한 그늘을 제공합니다.” This test only checks that the installed app recognizes Korean content and produces word timestamps.
+
+The source WAV SHA-256 is `3f4996a9a964da8609c7372bea680d86d5983de3b461f5b59474bb4e245368fb`. The checked-in `nano-ko.flac` SHA-256 is `1d777018501cd97d12ab55490f17b50be03e2a9cebd8a21cd02f379241a363ac`. The source was converted from float PCM to signed 16-bit PCM and compressed losslessly, retaining its full duration and mono 16 kHz sampling.
+
+```sh
+ffmpeg -i 2235005105543451962.wav -map_metadata -1 -ar 16000 -ac 1 -sample_fmt s16 -bitexact -c:a flac nano-ko.flac
+```

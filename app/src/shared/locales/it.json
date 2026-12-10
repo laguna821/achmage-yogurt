@@ -137,7 +137,9 @@
   "Empty the Trash?": "Svuotare il Cestino?",
   "English": "Inglese",
   "English only": "Solo inglese",
-  "English only is faster and more accurate. Pick Multi-language for meetings in other languages.": "Solo inglese è più veloce e preciso. Scegli Multilingue per le riunioni in altre lingue.",
+  "Korean": "Coreano",
+  "Skip language detection": "Salta il rilevamento della lingua",
+  "Choose Korean or English to skip language detection. Use Multi-language to detect automatically.": "Scegli il coreano o l’inglese per saltare il rilevamento della lingua. Per rilevarla automaticamente, scegli «Multilingue».",
   "Everyone else": "Tutti gli altri",
   "Expand sidebar": "Espandi barra laterale",
   "Exported {count} meetings": {

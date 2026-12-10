@@ -138,7 +138,9 @@
   "Empty the Trash?": "Vysypat koš?",
   "English": "Angličtina",
   "English only": "Jen angličtina",
-  "English only is faster and more accurate. Pick Multi-language for meetings in other languages.": "Jen angličtina je rychlejší a přesnější. Pro schůzky v jiných jazycích zvolte Více jazyků.",
+  "Korean": "Korejština",
+  "Skip language detection": "Přeskočit rozpoznání jazyka",
+  "Choose Korean or English to skip language detection. Use Multi-language to detect automatically.": "Výběrem korejštiny nebo angličtiny přeskočíte rozpoznání jazyka. Pro automatické rozpoznání zvolte „Více jazyků“.",
   "Everyone else": "Všichni ostatní",
   "Expand sidebar": "Rozbalit boční panel",
   "Exported {count} meetings": {

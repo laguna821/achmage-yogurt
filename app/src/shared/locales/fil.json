@@ -136,7 +136,9 @@
   "Empty the Trash?": "I-empty ang Trash?",
   "English": "English",
   "English only": "English lang",
-  "English only is faster and more accurate. Pick Multi-language for meetings in other languages.": "Mas mabilis at mas tumpak ang English lang. Piliin ang Maraming wika para sa mga meeting sa ibang wika.",
+  "Korean": "Koreano",
+  "Skip language detection": "Laktawan ang pagtukoy sa wika",
+  "Choose Korean or English to skip language detection. Use Multi-language to detect automatically.": "Piliin ang Koreano o Ingles para laktawan ang pagtukoy sa wika. Piliin ang “Maraming wika” para awtomatikong matukoy ang wika.",
   "Everyone else": "Lahat ng iba",
   "Expand sidebar": "I-expand ang sidebar",
   "Exported {count} meetings": {

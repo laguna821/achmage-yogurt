@@ -77,19 +77,20 @@ export function speakerAt(span: Span, speakers: AcousticAnalysis['speakers']): s
   if(!sorted.length||sorted[0][1]/duration<0.5||sorted[1]&&sorted[1][1]>sorted[0][1]*0.35)return null
   return `화자 ${sorted[0][0]+1}`
 }
-export function attributeSpeakers(lines:Line[], speakers:AcousticAnalysis['speakers']):(Line & {speaker:string|null})[]{
+export function attributeSpeakers(lines:Line[], speakers:AcousticAnalysis['speakers'], units:'pieces'|'words'='pieces'):(Line & {speaker:string|null})[]{
   return lines.flatMap(l=>{
-    const voices=new Set(speakers.filter(s=>s.startMs<l.endMs&&s.endMs>l.startMs).map(s=>s.speaker))
+    const candidates=speakers.filter(s=>s.startMs<l.endMs && s.endMs>l.startMs)
+    const voices=new Set(candidates.map(s=>s.speaker))
     // Token time drift at pauses must not break one person's sentence into
     // alternating named/unknown syllables. Split only a real multi-voice span.
-    if(!l.words?.length||voices.size<=1)return [{...l,speaker:speakerAt(l,speakers)}]
+    if(!l.words?.length||voices.size<=1)return [{...l,speaker:speakerAt(l,candidates)}]
     // whisper.cpp emits tokenizer pieces, not linguistic words. Keep pieces
     // without a leading space together so a Korean word is never split by label.
     const lexical:NonNullable<Line['words']>=[]
-    for(const w of l.words){const prev=lexical.at(-1);if(prev&&!/^\s/.test(w.text)){prev.text+=w.text;prev.endMs=Math.max(prev.endMs,w.endMs)}else lexical.push({...w})}
+    for(const w of l.words){const prev=lexical.at(-1);if(units==='pieces' && prev&&!/^\s/.test(w.text)){prev.text+=w.text;prev.endMs=Math.max(prev.endMs,w.endMs)}else lexical.push({...w})}
     const groups:(Line & {speaker:string|null})[]=[]
     for(const w of lexical){
-      const speaker=speakerAt(w,speakers),prior=groups.at(-1)
+      const speaker=speakerAt(w,candidates),prior=groups.at(-1)
       if(prior&&prior.speaker===speaker){prior.text+=w.text;prior.endMs=w.endMs;prior.words!.push(w)}
       else groups.push({...l,text:w.text,startMs:w.startMs,endMs:w.endMs,words:[w],speaker})
     }

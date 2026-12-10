@@ -137,7 +137,9 @@
   "Empty the Trash?": "לרוקן את הפח?",
   "English": "אנגלית",
   "English only": "אנגלית בלבד",
-  "English only is faster and more accurate. Pick Multi-language for meetings in other languages.": "אנגלית בלבד מהירה ומדויקת יותר. לפגישות בשפות אחרות, כדאי לבחור “רב־לשוני”.",
+  "Korean": "קוריאנית",
+  "Skip language detection": "דילוג על זיהוי השפה",
+  "Choose Korean or English to skip language detection. Use Multi-language to detect automatically.": "כדי לדלג על זיהוי השפה, יש לבחור קוריאנית או אנגלית. לזיהוי אוטומטי יש לבחור באפשרות „רב־לשוני”.",
   "Everyone else": "כל השאר",
   "Expand sidebar": "הרחבת סרגל הצד",
   "Exported {count} meetings": {

@@ -1,4 +1,6 @@
-import { readAudioReview } from '../asr/audioReview'
+import { readAudioReview, readAudioVersion } from '../asr/audioReview'
+import { validSpeakerCount } from '../asr/nanoFile'
+import { reassignFileSpeakers } from '../asr'
 import type { FileRequest } from '../asr/fileProcessor'
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { createHash,randomUUID } from 'node:crypto'
@@ -14,9 +16,15 @@ import { videoOptions, type VideoOptions } from '../../shared/video'
 
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e)
 const hashFile=(file:string)=>new Promise<string>((resolve,reject)=>{const h=createHash('sha256'),r=createReadStream(file);r.on('data',b=>h.update(b));r.on('error',reject);r.on('end',()=>resolve(h.digest('hex')))})
-export function importedTranscriptInfo(root:string,id:unknown):{timed:boolean;kind:string}|undefined{
+export function importedTranscriptInfo(root:string,id:unknown,store?:Pick<Store,'db'>):{timed:boolean;kind:string}|undefined{
   if(typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id))return
-  try{const d=JSON.parse(readFileSync(join(root,'meetings',id,'import-transcript.json'),'utf8'));return {timed:d.timed!==false,kind:String(d.kind)}}catch{return}
+  try {
+    const d=JSON.parse(readFileSync(join(root,'meetings',id,'import-transcript.json'),'utf8'))
+    // Plain imported paragraphs all have a zero span. After an explicit acoustic rerun,
+    // use the timeline of the current editable transcript and keep the import provenance.
+    const spans=d.timed===false && store?.db.prepare('SELECT MIN(end_ms > start_ms) AS timed FROM segments WHERE meeting_id = ? AND hidden = 0').get(id)
+    return {timed:d.timed!==false || !!spans && !!spans.timed,kind:String(d.kind)}
+  } catch {return}
 }
 export function describeFile(path:string):ImportFile {
   if(typeof path!=='string'||!path||path.includes('\0'))throw new Error('파일 경로를 확인하세요.')
@@ -184,7 +192,7 @@ export class ImportManager {
     }else if(audio){
       if(!this.d.available()){this.save(j,'waiting','전사 모델 준비 또는 현재 녹음 종료를 기다립니다. 원본과 변환 오디오는 저장됐습니다.');return}
       const prior=this.d.store.segments(id)
-      if(prior.length&&(!acousticFile||!existsSync(join(dir,'audio-pipeline','manifest.json')))){writeFileSync(join(dir,`partial-transcript-${Date.now()}.json`),JSON.stringify(prior),{mode:0o600});this.d.store.deleteSegments(prior.map(s=>s.id))}
+      if(prior.length&&!acousticFile){writeFileSync(join(dir,`partial-transcript-${Date.now()}.json`),JSON.stringify(prior),{mode:0o600});this.d.store.deleteSegments(prior.map(s=>s.id))}
       this.save(j,'transcribing','로컬 음성 모델로 전사하고 있습니다. 완료된 구간은 기록에서 확인할 수 있습니다.')
       const done=acousticFile?await this.d.transcribeFile!({id,file:audio,range:j.url?{start:j.start,end:j.end}:{},signal,progress:message=>{if(!signal.aborted&&this.usable(j))this.save(j,'transcribing',message)}}):await this.d.transcribe(id,{them:ffmpegDecode(audio,signal,j.url?{start:j.start,end:j.end}:{})},()=>signal.aborted||this.d.recording())
       if(signal.aborted)throw new Error('전사를 중단했습니다. 완료된 구간은 보존했습니다.')
@@ -203,8 +211,20 @@ export class ImportManager {
 }
 export function hookImports(d:Deps){
   const manager=new ImportManager(d)
+  ipcMain.handle('imports:previous-transcript',(_e,id:unknown,kind:unknown)=>{
+    if(typeof id!=='string'||!d.store.meeting(id))throw new Error('기록을 찾지 못했습니다.')
+    return readAudioVersion(d.root,id,kind)
+  })
+  ipcMain.handle('imports:change-speakers',async(_e,id:unknown,count:unknown)=>{
+    if(count===null)count=undefined
+    if(typeof id!=='string'||!d.store.meeting(id)||!validSpeakerCount(count))throw new Error('기록과 화자 수를 확인하세요.')
+    if(manager.running||d.recording())throw new Error('현재 녹음이나 전사를 마치면 화자를 다시 구분할 수 있습니다.')
+    await reassignFileSpeakers(id,count,new AbortController().signal)
+    d.changed()
+    return readAudioReview(d.root,id)
+  })
   ipcMain.handle('imports:audio-review',(_e,id:unknown)=>typeof id==='string'&&d.store.meeting(id)?readAudioReview(d.root,id):{exists:false,items:[],total:0,complete:false})
-  ipcMain.handle('imports:info',(_e,id:unknown)=>importedTranscriptInfo(d.root,id))
+  ipcMain.handle('imports:info',(_e,id:unknown)=>importedTranscriptInfo(d.root,id,d.store))
   ipcMain.handle('imports:list',()=>manager.list())
   ipcMain.handle('imports:pick',async()=>{const opts={title:'음성·동영상 또는 전사 가져오기',properties:['openFile','multiSelections'] as ('openFile'|'multiSelections')[],filters:[{name:'음성·영상·전사',extensions:[...MEDIA_EXTS,...TRANSCRIPT_EXTS]}]};const w=d.window(),r=w?await dialog.showOpenDialog(w,opts):await dialog.showOpenDialog(opts);return r.canceled?[]:r.filePaths.map(describeFile)})
   ipcMain.handle('imports:describe',(_e,paths:unknown)=>{if(!Array.isArray(paths)||paths.length>2)throw new Error('파일은 음성 1개와 전사 1개까지 넣어 주세요.');return paths.map(describeFile)})

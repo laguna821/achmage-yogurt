@@ -138,7 +138,9 @@
   "Empty the Trash?": "Очистити Кошик?",
   "English": "Англійська",
   "English only": "Лише англійська",
-  "English only is faster and more accurate. Pick Multi-language for meetings in other languages.": "Лише англійська працює швидше й точніше. Для зустрічей іншими мовами виберіть «Кілька мов».",
+  "Korean": "Корейська",
+  "Skip language detection": "Пропустити визначення мови",
+  "Choose Korean or English to skip language detection. Use Multi-language to detect automatically.": "Виберіть корейську або англійську, щоб пропустити визначення мови. Для автоматичного визначення виберіть «Кілька мов».",
   "Everyone else": "Усі інші",
   "Expand sidebar": "Розгорнути бічну панель",
   "Exported {count} meetings": {

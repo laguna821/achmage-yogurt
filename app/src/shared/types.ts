@@ -37,7 +37,11 @@ export type YogurtApi = {
     export(id:string,withAssets:boolean):Promise<'saved'|'cancelled'>
     onChange(cb:(state:import('./video').VideoState)=>void):()=>void
   }
-  speech: { get():Promise<{selected:string;models:{id:string;name:string;bytes:number}[]}>; select(id:string):Promise<{ok:boolean;message:string}> }
+  speech: { get():Promise<import('./audioReview').FileSpeechSettings>; select(id:string):Promise<{ok:boolean;message:string}>; selectFile(engine:'nano'|'whisper'):Promise<void> }
+  nano: { speakers(id:string,count:number|null):Promise<import('./audioReview').AudioReview>; version(id:string,kind:'previous'|'alternative'):Promise<string>
+    rerunInfo(id:string):Promise<{available:boolean;message:string;canImport?:boolean}>; rerun(id:string):Promise<void>
+    final(id:string):Promise<import('./audioReview').RecordingFinalState|null>; retry(id:string):Promise<void>; pendingSpeakers(id:string,count:number|null):Promise<void>
+    onFinal(cb:(id:string,state:import('./audioReview').RecordingFinalState|null)=>void):()=>void }
   versions: { restore(id:string,revision:string,expected:string|null):Promise<boolean>; list(id: string): Promise<{id:string;side:string;reason:string;createdAt:number;chars:number}[]>; read(id:string,revision:string):Promise<{text:string;side:string}|undefined>; candidate(id:string):Promise<string|undefined>; accept(id:string,expected:string):Promise<boolean> }
   plaud: import('./plaud').PlaudAPI
   iphoneInbox: import('./iphoneInbox').IphoneInboxAPI

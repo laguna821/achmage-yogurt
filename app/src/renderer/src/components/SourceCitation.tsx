@@ -1,3 +1,4 @@
+import { isOwnMicVoice } from '../../../shared/speaker'
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Popover } from '@base-ui/react/popover'
 import { ArrowUpRight } from 'lucide-react'
@@ -96,7 +97,7 @@ function TranscriptPassage({ preview }: { preview: ReturnType<typeof citationCar
   }, [])
   return <div ref={ref} className="citation-passage citation-transcript" data-testid="citation-excerpt">
     {turns(preview.lines.slice(window.start, window.end)).map(turn => {
-      const first = turn[0], me = first.track === 'me', named = me || !!first.speaker
+      const first = turn[0], me = isOwnMicVoice(first), named = me || !!first.speaker
       return <div key={first.index} className="transcript-turn" data-track={first.track}>
         {named && <span className="line-who citation-speaker" data-folder-color={first.color}>{me ? t('You') : first.speaker}</span>}
         {turn.map((line, i) => <p key={line.index} data-citation-line={line.index} data-citation-part={line.index === preview.matchedLine ? 'match' : 'context'} data-track={line.track} dir="auto"

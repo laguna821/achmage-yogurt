@@ -136,7 +136,9 @@
   "Empty the Trash?": "Prullenmand leegmaken?",
   "English": "Engels",
   "English only": "Alleen Engels",
-  "English only is faster and more accurate. Pick Multi-language for meetings in other languages.": "Alleen Engels is sneller en nauwkeuriger. Kies Meertalig voor meetings in andere talen.",
+  "Korean": "Koreaans",
+  "Skip language detection": "Taaldetectie overslaan",
+  "Choose Korean or English to skip language detection. Use Multi-language to detect automatically.": "Kies Koreaans of Engels om taaldetectie over te slaan. Kies ‘Meertalig’ om de taal automatisch te herkennen.",
   "Everyone else": "Alle anderen",
   "Expand sidebar": "Navigatiekolom tonen",
   "Exported {count} meetings": {

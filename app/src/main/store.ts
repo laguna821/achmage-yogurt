@@ -381,6 +381,28 @@ export class Store {
       this.db.exec('COMMIT')
     } catch (e) { this.db.exec('ROLLBACK'); throw e }
   }
+  /** Replace only the captured interval, and only while it still matches the snapshot. */
+  replaceTranscriptRange(id:string, fromMs:number, expected:Segment[], lines:Omit<Segment,'id'>[], beforeMs=Number.MAX_SAFE_INTEGER):boolean {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const current=this.segments(id,{hidden:true}).filter(row=>row.startMs>=fromMs && row.startMs<beforeMs)
+      const meeting=this.meeting(id)
+      if (!meeting || meeting.trashedAt!=null || JSON.stringify(current)!==JSON.stringify(expected)) {
+        this.db.exec('ROLLBACK')
+        return false
+      }
+      this.db.prepare('DELETE FROM segments WHERE meeting_id=? AND start_ms>=? AND start_ms<?').run(id,fromMs,beforeMs)
+      const insert=this.db.prepare('INSERT INTO segments (meeting_id,track,start_ms,end_ms,text,speaker,hidden,echo_confident) VALUES (?,?,?,?,?,?,?,?)')
+      const unindex=this.db.prepare("INSERT INTO segments_fts(segments_fts,rowid,text) VALUES ('delete',?,?)")
+      for(const row of lines){
+        const added=insert.run(id,row.track,row.startMs,row.endMs,row.text,row.speaker,row.hidden?1:0,row.echoConfident?1:0)
+        if(row.hidden)unindex.run(added.lastInsertRowid,row.text)
+      }
+      this.db.exec('COMMIT')
+      return true
+    } catch(error){ this.db.exec('ROLLBACK'); throw error }
+  }
+
   /** the meeting's lines in order; hidden echo lines left out unless asked for */
   /** last: only the latest lines (the recorder's hover reads a recent tail, however long the meeting runs) */
   segments(meetingId: string, o: { hidden?: boolean; last?: number } = {}): Segment[] {

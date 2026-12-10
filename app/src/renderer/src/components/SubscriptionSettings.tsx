@@ -51,7 +51,7 @@ export function SubscriptionSettings() {
       </div><button className="workspace-button settings-action" data-testid="subscription-apply" disabled={busy || !state} onClick={() => void apply()}>{busy ? '저장 중…' : '기본 설정 저장'}</button></div>
       <div className="settings-row"><div className="settings-row-copy"><p className="settings-label">연결 시험</p><p className="settings-description">먼저 설정을 저장하세요. 시험을 누를 때만 저장한 모델로 짧은 응답 1회를 요청합니다. 실패해도 다른 모델로 자동 전환하지 않습니다.</p></div><button className="workspace-button settings-action" data-testid="subscription-test" disabled={busy || !state || choice !== state.model || effort !== state.effort} onClick={async () => { setBusy(true); try { const r = await window.yogurt.subscription.test(); setMessage(r.message); setFailed(!r.ok) } catch (e) { setMessage(String(e)); setFailed(true) } finally { setBusy(false) } }}>소량 연결 시험</button></div>
       <div className="settings-row"><div className="settings-row-copy">
-        <p className="settings-label">음성 → 텍스트: Whisper large-v3-turbo</p>
+        <p className="settings-label">음성 전사 모델은 로컬 음성 전사 설정에서 선택합니다.</p>
         <p className="settings-description">음성 전사는 이 컴퓨터에서 처리합니다. 위 구독 모델은 요약과 질문 답변에 사용합니다.</p>
       </div></div>
       <div className="settings-row"><div className="settings-row-copy">

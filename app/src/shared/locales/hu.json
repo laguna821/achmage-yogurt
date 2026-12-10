@@ -136,7 +136,9 @@
   "Empty the Trash?": "Kiüríted a Kukát?",
   "English": "Angol",
   "English only": "Csak angol",
-  "English only is faster and more accurate. Pick Multi-language for meetings in other languages.": "A csak angol gyorsabb és pontosabb. Más nyelvű megbeszélésekhez válaszd a Többnyelvűt.",
+  "Korean": "Koreai",
+  "Skip language detection": "Nyelvfelismerés kihagyása",
+  "Choose Korean or English to skip language detection. Use Multi-language to detect automatically.": "A nyelvfelismerés kihagyásához válassza a koreai vagy az angol nyelvet. Az automatikus felismeréshez válassza a „Többnyelvű” lehetőséget.",
   "Everyone else": "Mindenki más",
   "Expand sidebar": "Oldalsáv kibontása",
   "Exported {count} meetings": {

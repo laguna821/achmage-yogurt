@@ -1,6 +1,6 @@
 # 개발·서명 없는 배포
 
-Node 24와 pnpm 10.7.0을 사용합니다. 원래 MIT 저작권 고지를 유지합니다. 현재 공개 배포 버전은 `0.6.3-achmage.1`입니다. Linux AppImage, Windows x64 EXE, macOS arm64 ZIP을 로컬에서 빌드합니다. 이번 버전의 범위와 검증은 [원음 전사 파이프라인](LOCAL-ASR.md)과 [Plaud 가져오기](PLAUD.md)를 참고하세요. [Pele 편집기](PELE-EDITOR.md)와 [모바일 베타](MOBILE-BETA.md)도 포함합니다.
+Node 24와 pnpm 10.7.0을 사용합니다. 원래 MIT 저작권 고지를 유지합니다. 0.6.4-achmage.1은 Linux x64 AppImage, Windows x64 EXE, macOS arm64 ZIP을 각 대상 운영체제에서 빌드합니다. 이전 원음 처리 설계와 Plaud 가져오기는 [원음 전사 파이프라인](LOCAL-ASR.md)과 [Plaud 가져오기](PLAUD.md)를 참고하세요. [Pele 편집기](PELE-EDITOR.md)와 [모바일 베타](MOBILE-BETA.md)도 포함합니다.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -19,14 +19,30 @@ pnpm -C app exec electron-vite build
 # app 폴더에서, 플랫폼에 맞는 명령 하나
 CSC_IDENTITY_AUTO_DISCOVERY=false pnpm exec electron-builder --linux AppImage --publish never
 CSC_IDENTITY_AUTO_DISCOVERY=false pnpm exec electron-builder --win nsis --publish never
-CSC_IDENTITY_AUTO_DISCOVERY=false pnpm exec electron-builder --mac zip --publish never
+CSC_IDENTITY_AUTO_DISCOVERY=false pnpm exec electron-builder --mac zip --arm64 -c.electronFuses.resetAdHocDarwinSignature=true --publish never
 ```
 
 Windows PowerShell의 환경변수 설정은 `$env:CSC_IDENTITY_AUTO_DISCOVERY='false'`입니다. Mac `identity: null`, `notarize: false`, Windows `signExecutable: false`를 유지합니다. 서명 자격증명은 필요하지 않습니다. 자동 업로드도 하지 않습니다.
 
-## Linux에서 Windows·Mac 교차 빌드
+## 0.6.4-achmage.1 변경과 설치본 검사
 
-이번에는 Actions 사용량을 소비하지 않도록 로컬 교차 빌드를 사용했습니다. `app/out`을 먼저 완성한 뒤 저장소 루트에서 실행합니다.
+새 설치의 원음 확정 전사는 Cohere Transcribe 2 Nano Q8을 사용합니다. 설치본의 `resources/nano/manifest.json`에는 플랫폼·아키텍처별 CrispASR v0.8.57 배포물, 바이너리 해시와 공통 모델의 해시가 들어갑니다. 앱은 처음 사용할 때 Q8 가중치를 받아 확인하고 이후 같은 파일을 재사용합니다. 이전 기록과 iPhone 수신 폴더는 같은 프로필에 남습니다. 녹음 중 미리보기와 최종 전사 설정을 각각 확인할 수 있습니다.
+
+**Build unsigned desktop installers**를 검증할 커밋에서 수동 실행합니다. `all`은 Windows x64, macOS arm64와 Linux x64 표준 러너를 사용합니다. 각 러너는 해당 OS의 녹음·Whisper 헬퍼를 빌드하고, Nano와 별도 실행 가능한 공식 Node 24를 준비합니다. Mac은 Apple Silicon에서 수정된 실행 파일을 로드할 수 있도록 로컬 임시 서명을 갱신합니다. 배포용 인증서와 Apple 공증 서비스는 사용하지 않습니다.
+
+각 러너는 최종 NSIS 설치 파일을 설치하거나 ZIP·AppImage에서 앱을 추출한 뒤, CC BY 4.0 공개 자료인 Google FLEURS의 한국어 녹음을 홈의 **음성·전사 가져오기**에 놓고 전사를 시작합니다. 새 프로필에서 받은 모델의 해시·표시된 문장·단어 시각과 실제 엔진을 검사합니다. 앱을 닫고 다운로드를 차단한 뒤, 파일이 없으면 다운로드가 실패하고 원래 캐시가 있으면 새 기록의 전사가 성공하는지 확인합니다. Windows·macOS 러너의 파일 가져오기 검증과 마이크·시스템 오디오 접근 권한 승인은 별개입니다.
+
+같은 소스의 `app/out`과 설치 파일을 사용하면 다음과 같이 재현할 수 있습니다. 두 번째 인자는 시험용 새 디렉터리입니다. Linux CI에서는 Xvfb를 사용합니다.
+
+```sh
+node app/scripts/packaged-nano-smoke.mjs /absolute/path/to/installer /absolute/path/to/new-qa
+```
+
+통과한 러너의 Actions 아티팩트에는 **검사한 설치 파일**, `SHA256SUMS.txt`, 커밋과 실측 증거를 담은 `nano-smoke.json`이 들어갑니다. 세 설치 파일의 해시와 검사한 커밋이 일치하는지 확인하여 GitHub Release 초안에 설치 파일과 통합 SHA-256 목록을 첨부합니다. 원음·개인 프로필은 배포 파일에 포함하지 않습니다.
+
+## 이전 로컬 교차 빌드
+
+0.6.3-achmage.2까지는 Linux 호스트에서 다른 운영체제용 설치 파일도 만들었습니다. `app/out`을 먼저 완성한 뒤 저장소 루트에서 실행합니다.
 
 ```sh
 node app/scripts/cross-desktop.mjs win32 /absolute/temp/cross-windows
@@ -45,13 +61,11 @@ node app/scripts/cross-desktop.mjs darwin /absolute/temp/cross-mac
 
 결과는 `app/dist/`이며 `YOGURT_RELEASE_DIR`로 출력 폴더를 지정할 수 있습니다. 네이티브 헬퍼 자체를 바꾸는 작업은 이 교차 경로로 배포하면 안 됩니다. 해당 OS에서 `native`를 재빌드하고 시험해야 합니다.
 
-## GitHub 사용량
+## GitHub Actions
 
-두 활성 워크플로는 모두 `workflow_dispatch` 전용입니다. push/PR/schedule로 자동 실행하지 않습니다. 업로드 아티팩트 보관은 3일, 작업 타임아웃은 55분입니다. 기존 upstream 워크플로는 `.github/upstream-workflows/`에 자료로만 보관했습니다.
+두 데스크톱 워크플로는 `workflow_dispatch`로 실행합니다. 설치 파일과 검증 결과는 Actions에 3일간 보관합니다. 공개 저장소의 표준 호스팅 러너 사용 조건은 GitHub 문서에서 확인할 수 있습니다. [GitHub 호스팅 러너](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 
-현재 연결 범위로는 계정의 Actions 잔여량을 조회하지 못했습니다. 저장소는 공개이며 이번 빌드에서 Actions를 실행하지 않았습니다. 수동 실행 전 계정 Billing에서 포함량·사용량·예산을 확인해야 합니다. 저장소 commit/push와 Actions runner 사용량은 서로 다릅니다.
-
-초기 배포는 자동 업데이트를 사용하지 않습니다. 공개 배포나 자동 업데이트를 켜기 전 플랫폼 실기기 시험과 각 런타임의 배포 라이선스/소스 제공 의무를 검토하세요. GPL FFmpeg는 제공한 버전·빌드 출처와 라이선스를 계속 동봉해야 합니다.
+자동 업데이트는 비활성화되어 있습니다. 새 버전을 설치한 뒤 해당 컴퓨터의 기존 기록과 설정을 확인합니다. FFmpeg를 포함해 함께 배포하는 도구의 라이선스와 출처를 유지합니다.
 
 ## 0.6.3-achmage.1 검증 범위
 

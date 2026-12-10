@@ -16,10 +16,16 @@ files:
   - out/**
   - package.json
 extraResources:
+  - from: resources/nano
+    to: nano
   - from: resources/iphone-shortcuts
     to: iphone-shortcuts
   - from: resources/audio
     to: audio
+    filter:
+      - '**/*'
+      - '!**/__pycache__/**'
+      - '!**/*.pyc'
   - from: resources/mcp-relay.mjs
     to: tools/achmage-mcp.mjs
   - from: resources/bin

@@ -140,7 +140,9 @@
   "Empty the Trash?": "هل تريد إفراغ سلة المهملات؟",
   "English": "الإنجليزية",
   "English only": "الإنجليزية فقط",
-  "English only is faster and more accurate. Pick Multi-language for meetings in other languages.": "الإنجليزية فقط أسرع وأدق. اختر متعدد اللغات للاجتماعات بلغات أخرى.",
+  "Korean": "الكورية",
+  "Skip language detection": "تخطّي اكتشاف اللغة",
+  "Choose Korean or English to skip language detection. Use Multi-language to detect automatically.": "اختر الكورية أو الإنجليزية لتخطّي اكتشاف اللغة. لاكتشاف اللغة تلقائيًا، اختر «متعدد اللغات».",
   "Everyone else": "الجميع",
   "Expand sidebar": "توسيع الشريط الجانبي",
   "Exported {count} meetings": {

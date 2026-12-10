@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       platform:
-        description: Build target (runs only when explicitly requested)
+        description: Native package and Korean transcription test
         type: choice
         options: [all, windows, mac, linux]
         default: all
@@ -11,7 +11,7 @@ permissions:
   contents: read
 concurrency:
   group: desktop-${{ github.ref }}-${{ inputs.platform }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -21,14 +21,17 @@ jobs:
       - id: choose
         env:
           TARGET: ${{ inputs.platform }}
+        shell: bash
         run: |
           case "$TARGET" in
-            windows) value='["windows-latest"]' ;;
+            windows) value='["windows-2022"]' ;;
             mac) value='["macos-26"]' ;;
-            linux) value='["ubuntu-latest"]' ;;
-            *) value='["windows-latest","macos-26","ubuntu-latest"]' ;;
+            linux) value='["ubuntu-22.04"]' ;;
+            all) value='["windows-2022","macos-26","ubuntu-22.04"]' ;;
+            *) exit 1 ;;
           esac
           echo "matrix=$value" >> "$GITHUB_OUTPUT"
+
   build:
     needs: plan
     strategy:
@@ -36,9 +39,13 @@ jobs:
       matrix:
         os: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 55
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      VULKAN_SDK_VERSION: 1.4.341.1
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -47,22 +54,76 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libpulse-dev libasound2-dev pkg-config cmake
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpulse-dev libasound2-dev pkg-config cmake xvfb xauth
+      - name: Install pinned Vulkan SDK for the existing Whisper preview
+        if: runner.os != 'macOS'
+        run: |
+          cd "$RUNNER_TEMP"
+          version=$VULKAN_SDK_VERSION
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            file="vulkansdk-windows-X64-$version.exe"
+            expected=bcf2d75aa9556889ab974858666e20b3655b6055a0db704ccb47279ff33b5bfe
+            source="https://sdk.lunarg.com/sdk/download/$version/windows/$file"
+          else
+            file="vulkansdk-linux-x86_64-$version.tar.xz"
+            expected=3bf0f762afb6c79bc6a9d9fb5998745ccff928800a29619b501ed9de7fd9789b
+            source="https://sdk.lunarg.com/sdk/download/$version/linux/$file"
+          fi
+          curl -fsSL --retry 3 "$source" -o "$file"
+          echo "$expected  $file" | sha256sum --check
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            sdk="C:\\VulkanSDK\\$version"
+            "./$file" --root "$sdk" --accept-licenses --default-answer --confirm-command install
+            echo "VULKAN_SDK=$sdk" >> "$GITHUB_ENV"
+            echo "$sdk\Bin" >> "$GITHUB_PATH"
+          else
+            mkdir -p vulkansdk
+            tar -xJf "$file" -C vulkansdk
+            sdk="$RUNNER_TEMP/vulkansdk/$version/x86_64"
+            echo "VULKAN_SDK=$sdk" >> "$GITHUB_ENV"
+            echo "$sdk/bin" >> "$GITHUB_PATH"
+          fi
       - run: pnpm install --frozen-lockfile
       - run: pnpm -C app typecheck
-      - run: pnpm -C app exec vitest run test/imports.test.ts test/appearance.test.ts test/notes.test.ts test/subscriptionEngine.test.ts
       - run: pnpm -C app native
       - run: pnpm -C app prepare:tools
+      - run: pnpm -C app exec vitest run test/imports.test.ts test/appearance.test.ts test/notes.test.ts test/subscriptionEngine.test.ts test/nanoProvider.test.ts test/nanoRelease.test.ts test/recordingFinal.test.ts test/nanoSpeakerCache.test.ts test/legacySpeakers.test.ts test/recordingSource.test.ts test/nanoRouting.test.ts
       - run: pnpm -C app exec electron-vite build
-      - run: pnpm -C app exec electron-builder --publish never
+      - name: Package the requested native installer
+        run: |
+          case "$RUNNER_OS" in
+            Linux) pnpm -C app exec electron-builder --linux AppImage --x64 --publish never ;;
+            Windows) pnpm -C app exec electron-builder --win nsis --x64 --publish never ;;
+            macOS) pnpm -C app exec electron-builder --mac zip --arm64 -c.electronFuses.resetAdHocDarwinSignature=true --publish never ;;
+          esac
+      - name: Install, import Korean audio and repeat offline
+        run: |
+          case "$RUNNER_OS" in
+            Linux) command=(xvfb-run --auto-servernum node); assets=(app/dist/*.AppImage) ;;
+            Windows) command=(node); assets=(app/dist/*windows-x64.exe) ;;
+            macOS) command=(node); assets=(app/dist/*mac-arm64.zip) ;;
+          esac
+          [[ ${#assets[@]} -eq 1 && -f "${assets[0]}" ]]
+          "${command[@]}" app/scripts/packaged-nano-smoke.mjs "${assets[0]}" "$RUNNER_TEMP/nano-qa"
+          mkdir -p app/dist/verified
+          cp "${assets[0]}" app/dist/verified/
+          cp "$RUNNER_TEMP/nano-qa/nano-smoke.json" app/dist/verified/
+          cd app/dist/verified
+          node --input-type=module -e "import fs from 'node:fs'; const r=JSON.parse(fs.readFileSync('nano-smoke.json')); fs.writeFileSync('SHA256SUMS.txt',r.sha256+'  '+r.asset+'\n')"
       - uses: actions/upload-artifact@v4
         with:
           name: Achmage-Yogurt-${{ runner.os }}-${{ runner.arch }}
+          path: app/dist/verified/
           retention-days: 3
+          compression-level: 0
           if-no-files-found: error
-          path: |
-            app/dist/*.exe
-            app/dist/*.dmg
-            app/dist/*mac*.zip
-            app/dist/*.AppImage
-            app/resources/tools/manifest.json
+      - name: Save isolated-profile launch diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nano-QA-${{ runner.os }}-${{ runner.arch }}
+          path: ${{ runner.temp }}/nano-qa/*.log
+          retention-days: 3
+          if-no-files-found: ignore

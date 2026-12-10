@@ -9,6 +9,7 @@ import { videoOptions, VIDEO_ASSET, type VideoState, type VideoOptions, type Vid
 import { parseTranscript } from '../../shared/imports'
 import { FINAL_STYLE } from '../notes/finalStyle'
 import { VideoSources } from '../imports/sources'
+import { readAudioReview } from '../asr/audioReview'
 import { DATA, representativeFrames, hash, json, renderVideoDocument, turnBatches, validateDocument, videoTopicHeading } from './document'
 import { candidates, contactSheet, ensureVideo, extractFrame } from './media'
 import { investigate } from './research'
@@ -40,12 +41,14 @@ export class VideoWorkspace {
     const meeting = this.p.store.meeting(id)!, segments = this.p.store.segments(id)
     if (found) {
       const { source, info, job, url } = found
+      const audio=readAudioReview(this.p.root,id)
+      const caption=source.transcriptSource==='youtube-captions' && !(audio.engine==='nano' && audio.complete)
       const ms = (value: unknown) => Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) * 1000 : 0
       const start = ms(source.start), duration = ms(info.duration) || (Number(meeting.durationMs) || Math.max(0, ...segments.map(t => t.endMs))) + start
       state.metadata = { ...state.metadata, url, videoId: new URL(url).searchParams.get('v')!, title: String(info.title || meeting.title), channel: typeof info.channel === 'string' ? info.channel : state.metadata.channel,
         uploadDate: /^\d{8}$/.test(info.upload_date) ? info.upload_date.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') : state.metadata.uploadDate,
         durationMs: duration, startMs: start, endMs: Math.max(start, Math.min(ms(source.end) || duration, duration)),
-        transcriptSource: source.transcriptSource === 'youtube-captions' ? 'YouTube 자막' : source.transcriptSource === 'local-asr' ? '로컬 Whisper' : job?.stage === 'done' && segments.length ? '가져온 전사' : '전사 준비 중', captionLanguage: source.captionLanguage, captionAutomatic: source.captionAutomatic }
+        transcriptSource: caption ? 'YouTube 자막' : audio.engine==='nano' ? '로컬 Cohere Nano' : audio.engine==='whisper' ? '로컬 Whisper' : source.transcriptSource==='local-asr' ? '로컬 음성 전사' : job?.stage === 'done' && segments.length ? '가져온 전사' : '전사 준비 중', captionLanguage: caption?source.captionLanguage:undefined, captionAutomatic: caption?source.captionAutomatic:undefined }
       state.import = job ? { jobId: job.id, stage: job.stage, message: job.message } : undefined
     }
     // Legacy document T IDs refer to the original DB order, never the new normalized order.

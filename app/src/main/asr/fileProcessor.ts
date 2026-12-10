@@ -9,12 +9,19 @@ import { attributeSpeakers, boundedContext, concerns, FILE_PROFILE, ownedLines, 
 import type { Line, Transcribe } from './transcribe'
 
 type Saved = Omit<Segment,'id'>
-export type FileRequest = { id:string; file:string; range?:AudioRange; signal:AbortSignal; progress:(message:string)=>void }
+export type FileRequest = {
+  id:string; file:string; range?:AudioRange; signal:AbortSignal; progress:(message:string)=>void
+  rerunId?:string; rerunBaseline?:Segment[]; direct?:boolean; sourceTracks?:Partial<Record<'me'|'them',string>>; speakerCount?:number
+}
 type Evidence = { startMs:number; endMs:number; response:unknown; filtered:{text:string;reason:string}[] }
 type ChunkRecord = { version:1; index:number; lines:Line[]; attributed:Saved[]; review:string[]; attempts:Evidence[]; contextAfter:string; retried:boolean; retryMs?:number }
 export function atomicJson(path:string,value:unknown){writeFileSync(path+'.tmp',JSON.stringify(value),{mode:0o600});renameSync(path+'.tmp',path)}
 const digest=(data:string)=>createHash('sha256').update(data).digest('hex')
-async function hashFile(file:string){const h=createHash('sha256');for await(const b of createReadStream(file))h.update(b);return h.digest('hex')}
+export async function hashFile(file:string, signal?:AbortSignal){
+  const hash=createHash('sha256')
+  for await(const block of createReadStream(file,{signal}))hash.update(block)
+  return hash.digest('hex')
+}
 function readJson<T>(path:string):T|undefined{try{return JSON.parse(readFileSync(path,'utf8'))}catch{return}}
 export function audioRuntime(){
   const roots=[process.resourcesPath,join(__dirname,'../../resources'),join(__dirname,'../../../resources'),join(process.cwd(),'resources')].filter((s):s is string=>!!s)

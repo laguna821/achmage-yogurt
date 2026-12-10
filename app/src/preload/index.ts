@@ -11,7 +11,15 @@ const api: YogurtApi = {
     research:(id,topic)=>ipcRenderer.invoke('video:research',id,topic),appendResearch:(id,researchId)=>ipcRenderer.invoke('video:append-research',id,researchId),copy:id=>ipcRenderer.invoke('video:copy',id),export:(id,assets)=>ipcRenderer.invoke('video:export',id,assets),
     onChange:cb=>{const on=(_e:unknown,state:Parameters<typeof cb>[0])=>cb(state);ipcRenderer.on('video:changed',on);return()=>ipcRenderer.off('video:changed',on)}
   },
-  speech: {get:()=>ipcRenderer.invoke('speech:get'),select:id=>ipcRenderer.invoke('speech:select',id)},
+  speech: {get:()=>ipcRenderer.invoke('speech:get'),select:id=>ipcRenderer.invoke('speech:select',id),selectFile:id=>ipcRenderer.invoke('speech:select-file',id)},
+  nano: {
+    rerunInfo:id=>ipcRenderer.invoke('recording-final:rerun-info',id),rerun:id=>ipcRenderer.invoke('recording-final:rerun',id),
+    speakers:(id,count)=>ipcRenderer.invoke('imports:change-speakers',id,count),
+    version:(id,kind)=>ipcRenderer.invoke('imports:previous-transcript',id,kind),
+    final:id=>ipcRenderer.invoke('recording-final:get',id),retry:id=>ipcRenderer.invoke('recording-final:retry',id),
+    pendingSpeakers:(id,count)=>ipcRenderer.invoke('recording-final:speakers',id,count),
+    onFinal:cb=>{const fn=(_e:unknown,id:string,state:Parameters<typeof cb>[1])=>cb(id,state);ipcRenderer.on('recording-final:changed',fn);return()=>{ipcRenderer.removeListener('recording-final:changed',fn)}}
+  },
   versions: { restore: (id,revision,expected) => ipcRenderer.invoke('versions:restore',id,revision,expected), list: id => ipcRenderer.invoke('versions:list',id), read: (id,revision) => ipcRenderer.invoke('versions:read',id,revision), candidate: id => ipcRenderer.invoke('versions:candidate',id), accept: (id,expected) => ipcRenderer.invoke('versions:accept',id,expected) },
   plaud: { status: () => ipcRenderer.invoke('plaud:status'), connect: () => ipcRenderer.invoke('plaud:connect'), disconnect: () => ipcRenderer.invoke('plaud:disconnect'), list: page => ipcRenderer.invoke('plaud:list',page), import: (id, options) => ipcRenderer.invoke('plaud:import',id,options), cancel: () => ipcRenderer.invoke('plaud:cancel') },
   imports: { audioReview:id=>ipcRenderer.invoke('imports:audio-review',id), dismiss: id => ipcRenderer.invoke('imports:dismiss', id), dismissFinished: () => ipcRenderer.invoke('imports:dismiss-finished'), info: id => ipcRenderer.invoke('imports:info',id), pick: () => ipcRenderer.invoke('imports:pick'), describe: paths => ipcRenderer.invoke('imports:describe', paths), filePath: file => webUtils.getPathForFile(file), start: request => ipcRenderer.invoke('imports:start', request), list: () => ipcRenderer.invoke('imports:list'), cancel: id => ipcRenderer.invoke('imports:cancel', id), retry: id => ipcRenderer.invoke('imports:retry', id), tools: () => ipcRenderer.invoke('imports:tools'), onChange: cb => { const fn = (_e: unknown, jobs: import('../shared/imports').ImportJob[]) => cb(jobs); ipcRenderer.on('imports:changed', fn); return () => { ipcRenderer.removeListener('imports:changed', fn) } } },

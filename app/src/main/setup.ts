@@ -20,6 +20,7 @@ export type SetupDeps = {
   /** This local build uses official subscription clients for notes; never download LLM/embedding weights. */
   subscription?: boolean
   selectedAsr?: () => string | undefined
+  deferPreviewDownload?: () => boolean
   getHardware(): Promise<Hardware>
   /** the catalog in this build; never waits on the network */
   getCatalog(): Promise<Catalog>
@@ -38,7 +39,7 @@ export type SetupDeps = {
 }
 
 /** Where the models ended up, for the parts of the app that use them; llm once the first notes model is in (after ready) */
-export type Installed = { asr: string; llm?: string; recommendedLlm?: string; /** meaning search across meetings; word search works without it */ embed?: string }
+export type Installed = { asr?: string; llm?: string; recommendedLlm?: string; /** meaning search across meetings; word search works without it */ embed?: string }
 
 /** the first notes model keeps being tried after ready: a minute, five, then every ten (a download picks up where it stopped) */
 const NOTES_RETRY_MS = [60_000, 5 * 60_000, 10 * 60_000]
@@ -80,6 +81,7 @@ export class SetupController {
   private embedding: Promise<void> | undefined
   /** Try again after an error: time the speech models again instead of trusting what was stored */
   private recheck = false
+  private preparingPreview = false
 
   constructor(private deps: SetupDeps) {}
 
@@ -282,10 +284,20 @@ export class SetupController {
     }
   }
 
+  /** Resume a pinned file job even if the user subsequently changed their preview model. */
+  async ensureFileWhisper(name:string|undefined,signal:AbortSignal):Promise<string> {
+    const catalog=await this.deps.getCatalog()
+    const selected=this.deps.selectedAsr?.()??this.deps.speed?.load()?.model??'whisper-large-v3-turbo-q5_0'
+    const model=catalog.asr.find(m=>name?fileNameFor(m.url)===name:m.id===selected)
+    if(!model)throw new Error('기존 작업에 사용한 Whisper 모델을 찾을 수 없습니다.')
+    return this.fetch({url:model.url,sha256:model.sha256,bytes:model.bytes,dir:join(this.deps.modelsDir,'asr'),fileName:fileNameFor(model.url)},undefined,signal)
+  }
+
   async changeSpeechModel() {
     if (this.busy || !this.deps.subscription) return false
     this.busy=true
-    try { await this.run(); return this._state.phase === 'ready' } finally { this.busy=false }
+    this.preparingPreview=true
+    try { await this.run(); return this._state.phase === 'ready' } finally { this.busy=false; this.preparingPreview=false }
   }
 
   private async runSubscription() {
@@ -293,8 +305,9 @@ export class SetupController {
     const selected = this.deps.selectedAsr?.() ?? this.deps.speed?.load()?.model ?? 'whisper-large-v3-turbo-q5_0'
     const model = catalog.asr.find(m => m.id === selected)
     if (!model) throw new Error('The selected speech model is not in this build.')
-    const path = await this.fetch({ url: model.url, sha256: model.sha256, bytes: model.bytes,
-      dir: join(this.deps.modelsDir, 'asr'), fileName: fileNameFor(model.url) }, p => this.set({ phase: 'downloading', fraction: p.fraction }))
+    const item={url:model.url,sha256:model.sha256,bytes:model.bytes,dir:join(this.deps.modelsDir,'asr'),fileName:fileNameFor(model.url)}
+    const defer=this.deps.deferPreviewDownload?.() && !this.preparingPreview && !isVerified(item.dir,item.fileName,this.sha(item))
+    const path=defer?undefined:await this.fetch(item,p=>this.set({phase:'downloading',fraction:p.fraction}))
     this.paths = { asr: path, llm: 'subscription' }
     this.set({ phase: 'ready', fraction: 1, notesUpgradeSkipped: true, notesUpgradeInstalled: false })
     for (const l of this.notesListeners) l()

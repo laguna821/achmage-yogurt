@@ -136,7 +136,9 @@
   "Empty the Trash?": "ট্র্যাশ খালি করবেন?",
   "English": "ইংরেজি",
   "English only": "শুধু ইংরেজি",
-  "English only is faster and more accurate. Pick Multi-language for meetings in other languages.": "শুধু ইংরেজি দ্রুত ও বেশি নির্ভুল। অন্য ভাষার মিটিংয়ের জন্য বহু ভাষা বেছে নিন।",
+  "Korean": "কোরিয়ান",
+  "Skip language detection": "ভাষা শনাক্তকরণ এড়িয়ে যান",
+  "Choose Korean or English to skip language detection. Use Multi-language to detect automatically.": "ভাষা শনাক্তকরণ এড়াতে কোরিয়ান বা ইংরেজি বেছে নিন। স্বয়ংক্রিয়ভাবে ভাষা শনাক্ত করতে “বহু ভাষা” বেছে নিন।",
   "Everyone else": "বাকি সবাই",
   "Expand sidebar": "সাইডবার বড় করুন",
   "Exported {count} meetings": {

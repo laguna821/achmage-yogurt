@@ -137,7 +137,9 @@
   "Empty the Trash?": "Goliți Coșul?",
   "English": "Engleză",
   "English only": "Doar engleză",
-  "English only is faster and more accurate. Pick Multi-language for meetings in other languages.": "Doar engleza e mai rapidă și mai precisă. Alegeți Multilingv pentru întâlniri în alte limbi.",
+  "Korean": "Coreeană",
+  "Skip language detection": "Omite detectarea limbii",
+  "Choose Korean or English to skip language detection. Use Multi-language to detect automatically.": "Alege coreeana sau engleza pentru a omite detectarea limbii. Pentru detectare automată, alege „Multilingv”.",
   "Everyone else": "Toți ceilalți",
   "Expand sidebar": "Extindeți bara laterală",
   "Exported {count} meetings": {

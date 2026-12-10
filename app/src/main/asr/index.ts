@@ -1,3 +1,7 @@
+import { basename, join } from 'node:path'
+import { changeNanoSpeakers, processNanoFile } from './nanoFile'
+import { pinnedFileEngine, type FileEngine } from './fileEngine'
+import { MODEL_SHA256, RUNTIME_VERSION, withNanoSession } from './nanoProvider'
 import { processAudioFile, type FileRequest } from './fileProcessor'
 import { onCaptureStart, recordingFinished, type TranscribeWarn, type Track } from '../capture'
 import { onMeetingStart, onMeetingStop } from '../meeting'
@@ -91,6 +95,8 @@ type Recorded = (id: string, tracks: Partial<Record<Track, AsyncIterable<Float32
 let recorded: Recorded = async () => false
 let fileRecorded: (request:FileRequest)=>Promise<boolean> = async()=>false
 export const transcribeAudioFile=(request:FileRequest)=>fileRecorded(request)
+let reassign:(id:string,count:number|undefined,signal:AbortSignal)=>Promise<void>=async()=>{throw new Error('음성 분석을 준비하고 있습니다.')}
+export const reassignFileSpeakers=(id:string,count:number|undefined,signal:AbortSignal)=>reassign(id,count,signal)
 /**
  * A meeting recorded before the speech model was in (#30): its saved tracks (16 kHz) go through the same pipeline as a
  * live meeting. true: all of it is transcribed (the meeting no longer waits); false: no model yet, already being
@@ -145,7 +151,11 @@ const NO_MODEL_NOTE_DELAY_MS = 400
 
 export function hookTranscription(p: {
   root?: string
-  store: Pick<Store, 'addSegments' | 'updateMeeting'> & Partial<Pick<Store, 'segments' | 'hideSegments' | 'meeting'>>
+  fileEngine?:()=>FileEngine
+  fileSpoken?:()=>Spoken | undefined
+  resources?:string
+  ensureWhisper?:(name:string|undefined,signal:AbortSignal)=>Promise<string>
+  store: Pick<Store, 'addSegments' | 'updateMeeting'> & Partial<Pick<Store, 'segments' | 'hideSegments' | 'meeting' | 'replaceTranscriptRange'>>
   /** the speech model, once setup has it */
   modelPath: () => string | undefined
   send: (seg: Omit<Segment, 'id'>) => void
@@ -245,9 +255,33 @@ export function hookTranscription(p: {
   }
 
   let fileStop:AbortController|undefined
+  function nanoServices(signal:AbortSignal, language:string|undefined, progress:(s:string)=>void){
+    if(!p.root||!p.store.segments||!p.store.meeting||!p.store.replaceTranscriptRange)throw new Error('녹취록 저장소를 열 수 없습니다.')
+    return {root:p.root,store:{segments:p.store.segments.bind(p.store),meeting:p.store.meeting.bind(p.store),
+      updateMeeting:p.store.updateMeeting.bind(p.store),replaceTranscriptRange:p.store.replaceTranscriptRange.bind(p.store)},
+      refresh:(id:string)=>p.refresh?.(id),modelKey:MODEL_SHA256,runtimeVersion:RUNTIME_VERSION,language,
+      withSession:(use:(t:Transcribe)=>Promise<void>)=>withNanoSession({userData:p.root!,resources:p.resources??process.resourcesPath,signal,language,progress},use)}
+  }
+  reassign=async(id,count,callerSignal)=>{
+    if(sessions.size)throw new Error('현재 녹음이나 전사가 진행 중입니다.')
+    const stop=new AbortController()
+    const signal=AbortSignal.any([callerSignal,stop.signal])
+    const s:Session={pipeline:null,priorLines:new Set(),store:p.store}
+    sessions.set(id,s);fileStop=stop
+    s.done=changeNanoSpeakers(id,count,signal,nanoServices(signal,undefined,()=>{}))
+    try{await s.done}finally{if(fileStop===stop)fileStop=undefined;sessions.delete(id)}
+  }
   fileRecorded = async request => {
-    if(!p.root || !p.store.segments || sessions.size || !p.modelPath())return false
-    const model=p.modelPath()!, glossary=promptForFile(request.id),language=whisperLanguage(spokenNow())
+    if(!p.root || !p.store.segments || sessions.size)return false
+    const currentModel=p.modelPath()
+    const engine:FileEngine=request.direct||request.rerunId?'nano':p.fileEngine?.()??'whisper'
+    const spoken=engine==='nano' && p.fileSpoken ? p.fileSpoken() : spokenNow()
+    const languageChoice=spoken ? whisperLanguage(spoken) : undefined
+    const base=join(p.root,'meetings',request.id,'audio-pipeline')
+    const pinDir=request.rerunId?join(base,'reruns',request.rerunId):request.direct?join(base,'sessions',String(Math.round((request.range?.start??0)*1000))):base
+    const chosen=pinnedFileEngine(pinDir,{engine,language:languageChoice,whisperModel:engine==='whisper'&&currentModel?basename(currentModel):undefined})
+    if(chosen.engine==='whisper' && !currentModel && !p.ensureWhisper)return false
+    const glossary=promptForFile(request.id),language=chosen.language
     const stop=new AbortController();fileStop=stop
     const s:Session={pipeline:null,priorLines:new Set(),store:p.store}
     sessions.set(request.id,s)
@@ -256,12 +290,18 @@ export function hookTranscription(p: {
     stopTranscriptionServer()
     const run=async()=>{
       try{
-        await processAudioFile({...request,signal:AbortSignal.any([request.signal,stop.signal]),root:p.root!,model,language,glossary,
+        const signal=AbortSignal.any([request.signal,stop.signal])
+        if(chosen.engine==='nano'){
+          await processNanoFile({...request,signal},nanoServices(signal,language,request.progress))
+        } else {
+          const model=p.ensureWhisper ? await p.ensureWhisper(chosen.whisperModel,signal) : currentModel!
+          await processAudioFile({...request,signal,root:p.root!,model,language,glossary,
           store:{segments:p.store.segments!.bind(p.store),addSegments:p.store.addSegments.bind(p.store),updateMeeting:p.store.updateMeeting.bind(p.store)},send:p.send,
           transcriber:onEvidence=>{
-            const srv=serverFor(model,p.pidFile,p.server);srv.resetBudget()
+            const srv=serverFor(model!,p.pidFile,p.server);srv.resetBudget()
             return createTranscriber({url:()=>srv.url(),recover:recoverer(srv),prompt:()=>glossary,language:()=>language,onEvidence})
           }})
+        }
         p.refresh?.(request.id)
       }catch(e){s.failed=true;if(!stop.signal.aborted||request.signal.aborted)throw e}
       finally{if(fileStop===stop)fileStop=undefined;sessions.delete(request.id);armServerIdle()}

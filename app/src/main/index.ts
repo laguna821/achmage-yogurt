@@ -16,6 +16,10 @@ import { createFolderSuggestions } from './folderSuggestions'
 import { speakerColor } from '../shared/speakerColors'
 import { createNotificationPermission } from './notificationPermission'
 import { createRecordingReminder } from './recordingReminder'
+import { fileEngineOf } from './asr/fileEngine'
+import { hasRecordingParts, RecordingFinals } from './asr/recordingFinal'
+import { hookRecordingFinalLifecycle } from './asr/recordingLifecycle'
+import { isImportFinished } from '../shared/imports'
 import { closeAction, keepMainWindow } from './mainWindow'
 import { setDockVisible } from './dock'
 import { titleBarOverlay, windowChrome } from './windowChrome'
@@ -62,7 +66,7 @@ import { isId, text } from './ipcArgs'
 import { hookMics } from './mics'
 import { activeCapture, audioHelperPath, hookCapture, joinParts, onCaptureStart, onRecordingEvent, prepareAppend, recordingFinished, recordingPaused, recordingSettled, rejoinInterrupted, setRecordingPaused, settleRecording, tell, type WarnCode } from './capture'
 import { createWidget } from './widget'
-import { hookTranscription, transcribeRecorded, transcribeAudioFile, onWhisperGpuOff, meetingLanguage, settleTranscription, speechLocaleFor, spokenChanged, transcriptionBacklogMs, stopTranscriptionServer, transcriptFinished, transcriptPartials } from './asr'
+import { hookTranscription, transcribeRecorded, transcribeAudioFile, transcribing, onWhisperGpuOff, meetingLanguage, settleTranscription, speechLocaleFor, spokenChanged, transcriptionBacklogMs, stopTranscriptionServer, transcriptFinished, transcriptPartials } from './asr'
 import { hookCallNames, type Watch } from './callNames'
 import { helperWatch, killAllWatches } from './callNames/watch'
 import { macFullName } from './user'
@@ -181,6 +185,7 @@ function createSetup(): SetupController {
   return new SetupController({
     subscription: !isFake(),
     selectedAsr: () => loadSettings(join(userDataDir(), 'settings.json')).asrModel,
+    deferPreviewDownload: () => fileEngineOf(loadSettings(join(userDataDir(), 'settings.json'))) === 'nano',
     modelsDir,
     upgradePreference: {
       load: () => loadSettings(join(userDataDir(), 'settings.json')).notesUpgradeSkipped === true,
@@ -523,12 +528,23 @@ app.whenReady().then(async () => {
   }
   const setup = createSetup()
   setup.onState((st) => win?.webContents.send('setup:state', st))
-  ipcMain.handle('speech:get', () => ({selected:loadSettings(join(userDataDir(),'settings.json')).asrModel || 'whisper-large-v3-turbo-q5_0',models:bundledCatalog.asr.map(m=>({id:m.id,name:m.name,bytes:m.bytes}))}))
+  ipcMain.handle('speech:get', () => {
+    const settings=loadSettings(settingsFile)
+    return {fileEngine:fileEngineOf(settings),previewReady:!!setup.installed()?.asr,selected:settings.asrModel??'whisper-large-v3-turbo-q5_0',
+      models:bundledCatalog.asr.map(m=>({id:m.id,name:m.name,bytes:m.bytes}))}
+  })
+  ipcMain.handle('speech:select-file',async (_e,id:unknown)=>{
+    if(id!=='nano'&&id!=='whisper')throw new Error('원음 전사 엔진을 확인하세요.')
+    if(activeMeeting() || transcribing() || recordingFinal.running || importer?.running)throw new Error('녹음·전사가 끝난 뒤 엔진을 바꾸세요.')
+    if(id==='whisper'&&!setup.installed()?.asr&&!await setup.changeSpeechModel())throw new Error('Whisper 모델을 준비하지 못했습니다.')
+    updateSettings(settingsFile,{fileAsrEngine:id})
+  })
   ipcMain.handle('speech:select', async (_e, id:unknown) => {
     if(typeof id!=='string'||!bundledCatalog.asr.some(m=>m.id===id))return {ok:false,message:'전사 모델을 확인하세요.'}
-    if(activeMeeting()||importer?.running||organizerHost?.organizer.running||diagramRetries.size)return {ok:false,message:'녹음·전사·정리가 끝난 뒤 모델을 바꾸세요.'}
+    if(activeMeeting()||transcribing()||recordingFinal.running||importer?.running||organizerHost?.organizer.running||diagramRetries.size)return {ok:false,message:'녹음·전사·정리가 끝난 뒤 모델을 바꾸세요.'}
     const file=join(userDataDir(),'settings.json'),before=loadSettings(file).asrModel
-    stopTranscriptionServer();updateSettings(file,{asrModel:id})
+    const fileAsrEngine=fileEngineOf(loadSettings(file))
+    stopTranscriptionServer();updateSettings(file,{asrModel:id,fileAsrEngine})
     const ok=await setup.changeSpeechModel()
     if(!ok)updateSettings(file,{asrModel:before})
     return {ok,message:ok?'전사 모델을 적용했습니다.':'모델을 준비하지 못했습니다. 네트워크와 저장 공간을 확인하세요.'}
@@ -549,6 +565,10 @@ app.whenReady().then(async () => {
   const me = () => loadSettings(settingsFile).myName?.trim() || macName()
   setOwnerName(me)
   setJargon(() => cleanJargon(loadSettings(settingsFile).jargon))
+  // Register the final pass before the live preview can clear the meeting's pending flag.
+  hookRecordingFinalLifecycle(() => recordingFinal,
+    id => !isFake() && (fileEngineOf(loadSettings(settingsFile)) === 'nano' || recordingFinal.pending(id)),
+    id => Promise.all([recordingFinished(id), transcriptFinished(id)]))
   // names from the call: the call app is read while a meeting records, and each line of the other side gets the name talking then
   const callNames = hookCallNames({
     store, watch: !caps.callNames ? () => ({ stop() {} }) : isFake() ? fakeCallWatch : helperWatch(helperPath), myNames: () => [me(), macName()],
@@ -559,7 +579,9 @@ app.whenReady().then(async () => {
   })
   // Windows and Linux: whisper left the graphics card in a meeting, so the speed check (timed with it) runs again next start
   onWhisperGpuOff(() => speedStore(speedFile()).forget())
-  hookTranscription({ root:userDataDir(), store, modelPath: () => setup.installed()?.asr, send: (seg) => {
+  hookTranscription({ root:userDataDir(), store, fileEngine:()=>fileEngineOf(loadSettings(settingsFile)),
+    resources:app.isPackaged ? process.resourcesPath : join(app.getAppPath(),'resources'), fileSpoken:()=>loadSettings(settingsFile).spoken,
+    ensureWhisper:(name,signal)=>setup.ensureFileWhisper(name,signal), modelPath: () => setup.installed()?.asr, send: (seg) => {
     const order = seg.track === 'them' && seg.speaker ? store.speakerOrder(seg.meetingId, seg.speaker) : []
     const colored = { ...seg, speakerColor: speakerColor(seg.track, seg.speaker, order) }
     win?.webContents.send('transcript:segment', colored); sendWidgetTranscript('transcript:segment', colored)
@@ -635,9 +657,64 @@ app.whenReady().then(async () => {
   })
   const folderSuggestions = createFolderSuggestions({ store, queue, model, changed: () => win?.webContents.send('folders:changed') })
   let resumingId: string | null = null
-  const removeRecording = (id: string, automatic = false) => deleteRecording(id, {
+  let backfilling = false
+  let finishing = false, discardUnsaved = false
+  const audioKinds: AudioExt[] = isFake() && process.env.YOGURT_FAKE_AUDIO_M4A === '1' ? ['m4a'] : audioExts(process.platform, isFake())
+  const meetingDir = (id: string) => join(userDataDir(), 'meetings', id)
+  const recordingFinal = new RecordingFinals({
+    store, exts: audioKinds, dirOf: meetingDir, transcribe: transcribeAudioFile,
+    available: () => !finishing && !resumingId && !activeMeeting() && !transcribing() && !backfilling && !importer?.running,
+    rerunBlocked: id => {
+      if (resumingId === id || stopSavePending(id)) return '녹음을 저장한 뒤 다시 전사할 수 있습니다.'
+      if (importer?.list().some(j => j.meetingId === id && (!isImportFinished(j.stage) || j.audioStatus === 'pending'))) return '원본 가져오기를 마친 뒤 다시 전사할 수 있습니다.'
+      if (videoHost?.busy(id) || diagramRetries.has(id) || ['waiting','writing'].includes(notes.view(id).status)) return '기록 정리를 마친 뒤 다시 전사할 수 있습니다.'
+    },
+    ready: async id => {
+      await rejoined
+      await recordingFinished(id)
+      await transcriptFinished(id)
+      await callNames.finished(id)
+      const dir = meetingDir(id)
+      if (hasRecordingParts(dir)) await joinParts(dir)
+    },
+    changed: (id, state) => {
+      activity.set(id, 'transcription', state?.state === 'running' ? 'active' : state?.state === 'pending' ? 'waiting' : state?.state, state?.message)
+      win?.webContents.send('recording-final:changed', id, state)
+    },
+    completed: id => {
+      if (store.meeting(id)?.state === 'stopped') store.updateMeeting(id, { state: 'done' })
+      win?.webContents.send('transcript:speakers', id)
+      sendWidgetTranscript('transcript:speakers', id)
+      win?.webContents.send('meetings:changed')
+      notes.refresh(id)
+      void indexer.schedule()
+    },
+  })
+  const runRecordingFinal = () => { void recordingFinal.tick().catch(e => console.error('최종 녹음 전사 대기열을 확인하지 못했습니다.', e)) }
+  ipcMain.handle('recording-final:rerun-info', (_e, id: unknown) => isId(id)
+    ? recordingFinal.rerunInfo(id) : { available: false, message: '기록을 찾을 수 없습니다.' })
+  ipcMain.handle('recording-final:rerun', (_e, id: unknown) => {
+    if (!isId(id)) throw new Error('기록을 찾을 수 없습니다.')
+    recordingFinal.rerun(id)
+    runRecordingFinal()
+  })
+  ipcMain.handle('recording-final:get', (_e, id: unknown) => isId(id) ? recordingFinal.get(id) : null)
+  ipcMain.handle('recording-final:speakers', (_e, id: unknown, count: unknown) => {
+    if (!isId(id) || (count !== null && typeof count !== 'number')) throw new Error('녹음 기록과 화자 수를 확인하세요.')
+    const state = recordingFinal.setSpeakers(id, count)
+    runRecordingFinal()
+    return state
+  })
+  ipcMain.handle('recording-final:retry', (_e, id: unknown) => {
+    if (!isId(id)) return null
+    recordingFinal.retry(id)
+    runRecordingFinal()
+    return recordingFinal.get(id)
+  })
+  const removeRecording = (id: string, automatic = false) => recordingFinal.pending(id) && store.meeting(id)?.state !== 'recording'
+    ? Promise.resolve('not-transcribed' as const) : deleteRecording(id, {
     store, dirOf: id => join(userDataDir(), 'meetings', id),
-    busy: id => resumingId === id || stopSavePending(id),
+    busy: id => resumingId === id || stopSavePending(id) || recordingFinal.pending(id),
     settle: async id => { await rejoined; await recordingFinished(id); await transcriptFinished(id) },
     removed: id => { for (const w of BrowserWindow.getAllWindows()) w.webContents.send('audio:deleted', id) },
     ...(automatic ? { keep: endedAt => importedTranscriptInfo(userDataDir(),id)?.kind==='plaud-transcript' || keepsRecording(loadSettings(settingsFile), endedAt) } : {}),
@@ -652,7 +729,7 @@ app.whenReady().then(async () => {
     propose: versions.propose,
     manual: !isFake(),
     ...(organizerHost ? {
-      organize: (id, input, llm, token, signal) => videoHost?.workspace.get(id) ? videoHost.workspace.run(id,llm,signal) : organizerHost.organizer.run(id, importedTranscriptInfo(userDataDir(),id)?.timed===false ? {...input,transcript:input.transcript.replace(/^\[[^\]]+\] /gm,'[시간 정보 없음] ')} : input, llm, token, store.meeting(id)!.startedAt, signal),
+      organize: (id, input, llm, token, signal) => videoHost?.workspace.get(id) ? videoHost.workspace.run(id,llm,signal) : organizerHost.organizer.run(id, importedTranscriptInfo(userDataDir(),id,store)?.timed===false ? {...input,transcript:input.transcript.replace(/^\[[^\]]+\] /gm,'[시간 정보 없음] ')} : input, llm, token, store.meeting(id)!.startedAt, signal),
       organized: (id, md) => { if (videoHost?.workspace.get(id)) videoHost.workspace.complete(id, md); else organizerHost.organizer.complete(id, md) },
     } : {}),
     summarized: id => { folderSuggestions.schedule(id); void removeRecording(id, true) },
@@ -660,7 +737,7 @@ app.whenReady().then(async () => {
     showLoading: platform !== 'darwin',
     summaryLanguage: () => summaryLanguageSetting(loadSettings(settingsFile)),
     store, queue, model, language: meetingLanguage, onStop: onMeetingStopSaved, named: (id) => callNames.finished(id), earlier: (id) => readAhead.parts(id), me,
-    transcribed: async (id) => { await recordingFinished(id); await transcriptFinished(id) },
+    transcribed: async (id) => { await recordingFinished(id); await transcriptFinished(id); await recordingFinal.waitReady(id) },
     send: (v) => { activity.notes(v); win?.webContents.send('notes:changed', v) },
     // the notes are written: the meeting goes into the library for chat across meetings
     changed: () => { win?.webContents.send('meetings:changed'); void indexer.schedule() },
@@ -690,11 +767,12 @@ app.whenReady().then(async () => {
     if (!existing || existing.trashedAt != null || (existing.state !== 'stopped' && existing.state !== 'done')) return { error: 'gone' }
     if (resumingId || stopSavePending(id) || finishing || !notes.retryDrafts(id)) return { error: 'failed' }
     resumingId = id
+    recordingFinal.suspend(id)
     const analysis = notes.suspendForResume(id)
     let started = false, timer: NodeJS.Timeout | undefined
     try {
       await Promise.race([
-        Promise.all([recordingFinished(id), transcriptFinished(id), callNames.finished(id), analysis.settled]),
+        Promise.all([recordingFinished(id), transcriptFinished(id), callNames.finished(id), recordingFinal.settled(id), analysis.settled]),
         new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error('Previous recording is still finishing')), 30_000) }),
       ])
       clearTimeout(timer)
@@ -713,7 +791,9 @@ app.whenReady().then(async () => {
       console.error('resume recording failed; previous note and recording retained', id, e)
       return { error: 'failed' }
     } finally {
-      clearTimeout(timer); resumingId = null; analysis.release(!started)
+      clearTimeout(timer); resumingId = null; recordingFinal.release(id)
+      analysis.release(!started && !recordingFinal.pending(id))
+      if (!started) runRecordingFinal()
     }
   })
   // Both Ask surfaces share saved conversations and the same recording-first model queue.
@@ -766,8 +846,6 @@ app.whenReady().then(async () => {
   ipcMain.handle('conversations:rename', (_e, id: unknown, title: unknown) => { if (isId(id) && typeof title === 'string') conversations.rename(id, title) })
   ipcMain.handle('conversations:delete', (_e, id: unknown) => { if (isId(id)) conversations.remove(id) })
   // a meeting's two tracks, once recording has finished them (fake mode writes wav stand-ins)
-  const audioKinds: AudioExt[] = isFake() && process.env.YOGURT_FAKE_AUDIO_M4A === '1' ? ['m4a'] : audioExts(process.platform, isFake())
-  const meetingDir = (id: string) => join(userDataDir(), 'meetings', id)
   const finishedMeeting = (id: string) => { const m = store.meeting(id); return !!m && m.state !== 'recording' }
   const meetingAudio = createAudioHandler({ dirOf: meetingDir, known: finishedMeeting, ready: async (id) => { await rejoined; await recordingSettled(id); if (isFake()) await waitForFakeAudioMetadata() }, exts: audioKinds })
   const inboxAudio = createAudioHandler({
@@ -804,14 +882,21 @@ app.whenReady().then(async () => {
   })
   // notes only for a meeting that exists: saving one for an unknown id would throw (its row must exist)
   const known = (id: unknown): id is string => isId(id) && !!store.meeting(id)
-  ipcMain.handle('organizer:start', (_e, id: unknown) => {
+  const readyToOrganize = async (id: string) => {
+    await recordingFinal.waitReady(id)
+    const m = store.meeting(id)
+    if (!m || m.trashedAt != null || m.state === 'recording') throw new Error('녹음이 끝난 기록에서 정리를 시작하세요.')
+  }
+  ipcMain.handle('organizer:start', async (_e, id: unknown) => {
     if (!known(id)) throw new Error('기록을 찾지 못했습니다.')
+    await readyToOrganize(id)
     if (diagramRetries.has(id)) throw new Error('도표 보완이 진행 중입니다.')
     organizerHost?.organizer.preserve(id, notes.view(id).enhanced)
     return notes.writeAgain(id)
   })
-  ipcMain.handle('organizer:answer', (_e, id: unknown, answers: unknown, defaults: unknown) => {
+  ipcMain.handle('organizer:answer', async (_e, id: unknown, answers: unknown, defaults: unknown) => {
     if (!known(id) || !organizerHost || !answers || typeof answers !== 'object' || Array.isArray(answers)) throw new Error('확인 답변을 확인하세요.')
+    await readyToOrganize(id)
     if (diagramRetries.has(id)) throw new Error('도표 보완이 진행 중입니다.')
     const useDefaults = !!defaults || !Object.values(answers).some(a => typeof a === 'string' && a.trim() && a !== '__DEFAULT__')
     organizerHost.organizer.answer(id, answers as Record<string,string>, useDefaults)
@@ -866,7 +951,11 @@ app.whenReady().then(async () => {
   ipcMain.handle('notes:set-enhanced', (_e, id: unknown, md: unknown, revision: unknown) => saveEdit(id, 'enhanced', md, revision))
   ipcMain.on('notes:flush-sync', (e, id: unknown, side: unknown, md: unknown, revision: unknown) => { e.returnValue = saveEdit(id, side, md, revision) })
   ipcMain.on('notes:kept-edits', (_e, id: unknown) => { if (known(id)) notes.keptEdits(id) })
-  ipcMain.handle('notes:write-again', (_e, id: unknown) => { if (known(id) && !diagramRetries.has(id)) void notes.writeAgain(id) })
+  ipcMain.handle('notes:write-again', async (_e, id: unknown) => {
+    if (!known(id) || diagramRetries.has(id)) return
+    await readyToOrganize(id)
+    void notes.writeAgain(id)
+  })
   app.on('will-quit', () => engine.dispose())
   // an earlier quit or crash may have left parts unjoined: try again now
   const rejoined = rejoinInterrupted(join(userDataDir(), 'meetings'), async dir => {
@@ -880,7 +969,9 @@ app.whenReady().then(async () => {
     }else if(autoOrganize&&!notes.view(id).enhanced){
       void notes.writeAgain(id).catch(e=>console.error('자동 정리 시작 실패',e))
     }
-  }, root: userDataDir(), store, window: () => win, changed: () => { win?.webContents.send('meetings:changed'); }, available: () => setup.state.phase === 'ready' && !!setup.installed()?.asr && !activeMeeting() && !backfilling, recording: () => !!activeMeeting() || backfilling, transcribe: transcribeRecorded, transcribeFile: isFake() ? undefined : transcribeAudioFile })
+  }, root: userDataDir(), store, window: () => win, changed: () => { win?.webContents.send('meetings:changed'); },
+    available: () => (fileEngineOf(loadSettings(settingsFile))==='nano' || !!setup.installed()?.asr) && !activeMeeting() && !backfilling && !recordingFinal.running,
+    recording: () => !!activeMeeting() || backfilling || recordingFinal.running, transcribe: transcribeRecorded, transcribeFile: isFake() ? undefined : transcribeAudioFile })
   iphoneInbox = new IphoneInbox({
     root: userDataDir(), imports: importer, notesStatus: id => notes.view(id).status,
     organize: async id => { await notes.writeAgain(id) },
@@ -904,13 +995,13 @@ app.whenReady().then(async () => {
   // meetings recorded before the speech model was in (#30): transcribed from their saved recording once it is, one at
   // a time and never while recording (a new recording pauses it; it carries on after)
   const ownAudio = isFake() ? '.wav' : process.platform === 'darwin' ? '.m4a' : '.ogg'
-  let backfilling = false
   const transcribeWaiting = async () => {
-    if (backfilling || !setup.installed()?.asr || activeMeeting()) return
+    if (backfilling || recordingFinal.running || !setup.installed()?.asr || activeMeeting()) return
     backfilling = true
     try {
       await rejoined.catch(() => {})
       for (const m of store.untranscribedMeetings()) {
+        if (recordingFinal.pending(m.id)) continue
         if (importer.list().some(j => j.meetingId === m.id)) continue
         if (activeMeeting()) break
         // the recorder may still be closing its files (the model came in during this very meeting)
@@ -938,6 +1029,11 @@ app.whenReady().then(async () => {
     transcribeWaiting: () => transcribeWaiting(),
   })
   onMeetingStopSaved(() => void transcribeWaiting())
+  recordingFinal.restoreStatuses()
+  void rejoined.then(runRecordingFinal)
+  const finalTimer = setInterval(runRecordingFinal, 5000)
+  finalTimer.unref()
+  app.on('will-quit', () => { clearInterval(finalTimer); recordingFinal.interrupt() })
   app.on('will-quit', killAllWatches)
   app.on('will-quit', killAllHelpers)
   let flushToken = 0
@@ -954,7 +1050,6 @@ app.whenReady().then(async () => {
     })
   }
   // Flush the last keystroke and retained drafts before the existing recording/transcription shutdown.
-  let finishing = false, discardUnsaved = false
   const resumeEditing = () => {
     finishing = false; allowQuit = false; discardUnsaved = false
     win?.webContents.send('notes:flush-request', null)
@@ -991,6 +1086,7 @@ app.whenReady().then(async () => {
       // If final unload is vetoed, the resumed UI must describe the same stopped capture.
       const recording = activeMeeting()
       if (recording) stopMeeting(recording.id)
+      recordingFinal.interrupt()
       // Music, recorder files and transcription still receive the same bounded graceful shutdown.
       await Promise.all([media.resume(), settleRecording().then(() => settleTranscription())])
       await organizerHost?.gmail.shutdown()
@@ -1043,21 +1139,22 @@ app.whenReady().then(async () => {
   // gone for good, audio too; never while it records
   const removeForGood = (id: unknown) => id === resumingId ? Promise.resolve('failed' as const) : isId(id) && stopSavePending(id) ? Promise.resolve('save-pending' as const) : deleteMeeting(id, {
     store, dirOf: meetingDir,
-    cancel: (id) => { plaudHost?.cancelMeeting(id); importer?.cancelMeeting(id); queue.cancel(id); activity.clear(id); conversations.forgetMeeting(id); indexer.forget(id) },
+    cancel: (id) => { recordingFinal.suspend(id); plaudHost?.cancelMeeting(id); importer?.cancelMeeting(id); queue.cancel(id); activity.clear(id); conversations.forgetMeeting(id); indexer.forget(id) },
     // Actual writer completion: deleteMeeting refuses deletion if this wait times out.
-    settle: async (id) => { await Promise.all([recordingFinished(id), transcriptFinished(id), importer?.settleMeeting(id)]) },
+    settle: async (id) => { await Promise.all([recordingFinished(id), transcriptFinished(id), recordingFinal.settled(id), importer?.settleMeeting(id)]) },
     removed: (id) => {
       notes.forgetDrafts(id)
       win?.webContents.send('meetings:changed'); win?.webContents.send('folders:changed')
       // the note on screen was this one: back home
       if (route === `/note/${id}`) { route = ''; win?.webContents.send('nav:go', route) }
     },
-  })
+  }).finally(() => { if (isId(id)) recordingFinal.release(id) })
   ipcMain.handle('meetings:delete', (_e, id: unknown) => removeForGood(id))
   // Delete in a list or a note: to the Trash, kept until restored or deleted for good there (30 days at most)
   ipcMain.handle('meetings:trash', (_e, id: unknown) => id === resumingId ? 'failed' : isId(id) && stopSavePending(id) ? 'save-pending' : moveToTrash(id, {
     store,
     moved: (id) => {
+      recordingFinal.suspend(id)
       plaudHost?.cancelMeeting(id); importer?.cancelMeeting(id)
       queue.cancel(id); activity.clear(id)
       indexer.forget(id)
@@ -1068,6 +1165,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('meetings:restore', (_e, id: unknown) => {
     if (!isId(id) || store.meeting(id)?.trashedAt == null) return
     store.restoreMeeting(id); queue.restore(id); indexer.restored(id)
+    recordingFinal.release(id); runRecordingFinal()
     win?.webContents.send('meetings:changed'); win?.webContents.send('folders:changed')
   })
   ipcMain.handle('meetings:trashed', () => store.trashed())

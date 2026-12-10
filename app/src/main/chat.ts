@@ -1,3 +1,4 @@
+import { isOwnMicVoice } from '../shared/speaker'
 import { withoutPreamble } from '../shared/answerPreamble'
 import type { Meeting, Notes, Segment, Store } from './store'
 import type { NotesModel } from './notes/model'
@@ -43,7 +44,7 @@ const guess: Count = (s) => { const n = s.match(CJK)?.length ?? 0; return n + Ma
 /** turns as the notes prompt has them, with the lines under each */
 function turnsOf(segments: Segment[]): Array<{ text: string; ids: number[] }> {
   const groups: Segment[][] = []
-  const who = (s: Segment) => (s.track === 'me' ? 'me' : s.speaker ?? '')
+  const who = (s: Segment) => (isOwnMicVoice(s) ? 'me' : s.speaker ?? '')
   for (const s of segments) {
     const last = groups.at(-1)
     if (last && who(last[0]) === who(s)) last.push(s); else groups.push([s])

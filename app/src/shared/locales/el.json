@@ -136,7 +136,9 @@
   "Empty the Trash?": "Άδειασμα του Κάδου;",
   "English": "Αγγλικά",
   "English only": "Μόνο αγγλικά",
-  "English only is faster and more accurate. Pick Multi-language for meetings in other languages.": "Τα μόνο αγγλικά είναι πιο γρήγορα και πιο ακριβή. Επιλέξτε Πολύγλωσσο για συσκέψεις σε άλλες γλώσσες.",
+  "Korean": "Κορεατικά",
+  "Skip language detection": "Παράλειψη αναγνώρισης γλώσσας",
+  "Choose Korean or English to skip language detection. Use Multi-language to detect automatically.": "Επιλέξτε κορεατικά ή αγγλικά για να παραλείψετε την αναγνώριση γλώσσας. Για αυτόματη αναγνώριση, επιλέξτε «Πολύγλωσσο».",
   "Everyone else": "Όλοι οι άλλοι",
   "Expand sidebar": "Ανάπτυξη πλαϊνής στήλης",
   "Exported {count} meetings": {

@@ -136,7 +136,9 @@
   "Empty the Trash?": "Tyhjennetäänkö roskakori?",
   "English": "Englanti",
   "English only": "Vain englanti",
-  "English only is faster and more accurate. Pick Multi-language for meetings in other languages.": "Vain englanti on nopeampi ja tarkempi. Valitse Monikielinen muunkielisiin kokouksiin.",
+  "Korean": "Korea",
+  "Skip language detection": "Ohita kielen tunnistus",
+  "Choose Korean or English to skip language detection. Use Multi-language to detect automatically.": "Valitse korea tai englanti, jos haluat ohittaa kielen tunnistuksen. Valitse ”Monikielinen”, jos haluat tunnistaa kielen automaattisesti.",
   "Everyone else": "Kaikki muut",
   "Expand sidebar": "Näytä sivupalkki",
   "Exported {count} meetings": {

@@ -1,3 +1,4 @@
+import { isOwnMicVoice } from '../../shared/speaker'
 import type { Segment } from '../store'
 import { transcriptText } from '../notes/enhance'
 
@@ -10,7 +11,7 @@ export const CHUNK_WORDS = 300
 
 export type Chunk = { startMs: number; endMs: number; text: string; speakers: string[] }
 
-const who = (s: Segment) => (s.track === 'me' ? 'You' : s.speaker || 'Them')
+const who = (s: Segment) => (isOwnMicVoice(s) ? 'You' : s.speaker || 'Them')
 const count = (s: string) => s.split(/\s+/).filter(Boolean).length
 
 /** segments: the meeting's visible lines, in order (hidden echo lines are left out by the store) */

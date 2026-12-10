@@ -1,6 +1,7 @@
 // Unsigned Windows x64 / macOS arm64 bundles from Linux, without Actions minutes.
 // Capture helpers are byte-for-byte assets from the matching MIT upstream release.
 import {createHash} from 'node:crypto'
+import {prepareNano} from './prepare-nano.mjs'
 import {execFileSync} from 'node:child_process'
 import {createRequire} from 'node:module'
 import {basename,dirname,join,resolve} from 'node:path'
@@ -61,6 +62,7 @@ run('tar',['-xzf',join(cache,packed.filename),'-C',codex]);const vendor=join(cod
 cpSync(join(vendor,trg,'bin'),tools,{recursive:true});records.push({name:'codex',source:'@openai/codex@0.171.0-'+(win?'win32-x64':'darwin-arm64'),integrity:packed.integrity,sha256:hash(join(tools,'codex'+suffix))})
 cpSync(join(root,'resources/pdf'),join(res,'pdf'),{recursive:true})
 writeFileSync(join(tools,'manifest.json'),JSON.stringify({platform,arch,preparedAt:new Date().toISOString(),upstreamNative:'v0.3.38',records},null,2)+'\n')
+await prepareNano(platform, arch, res, join(cache, 'nano'))
 if(!process.argv.includes('--prepare-only')){
   const {build,Platform,Arch}=require('electron-builder'),yaml=require('js-yaml'),config=yaml.load(readFileSync(join(root,'electron-builder.yml'),'utf8'))
   config.afterPack=join(root,'scripts/linux-launcher.cjs');config.directories.buildResources=join(root,'build');config.directories.output=process.env.YOGURT_RELEASE_DIR?resolve(process.env.YOGURT_RELEASE_DIR):join(root,'dist');config.mac.icon=join(root,'build/icon.icns');config.win.icon=join(root,'build/icon.ico');process.chdir(root)
