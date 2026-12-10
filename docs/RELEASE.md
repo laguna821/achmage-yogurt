@@ -13,6 +13,8 @@ pnpm -C app exec electron-vite build
 
 `native`는 해당 OS의 오디오·시스템·Whisper 헬퍼를 컴파일합니다. `prepare:tools`는 FFmpeg/FFprobe, Node, yt-dlp, CPython, 공식 Codex 클라이언트와 PDF worker를 준비합니다. 사용자 프로필·자격 증명·Whisper 모델을 빌드에 복사하지 않습니다. 음향 분석용 sherpa-onnx·NumPy와 Silero/화자 분석 ONNX 모델은 포함하며, 버전·모델 SHA256·라이선스는 `resources/audio`에 보관합니다. 다운로드 체크섬·출처는 `resources/tools/manifest.json`에 남습니다.
 
+Windows x64 설치본은 Nano 실행 파일 옆에 Microsoft Visual C++ 14.44.35211의 CRT·OpenMP DLL을 배치합니다. Microsoft 원본 라이선스와 배포 파일의 SHA-256은 `resources/nano`에 들어갑니다. Windows 10/11 N에서 전사하려면 설정의 선택적 기능에서 **미디어 기능 팩**을 설치하고 다시 시작하세요. [Microsoft 재배포 파일 목록](https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution) · [Media Feature Pack 설치](https://support.microsoft.com/en-us/windows/experience/platform-variants/media-feature-pack-for-windows-n)
+
 서명·공증 없이 **실행한 플랫폼**에서 패키징:
 
 ```sh

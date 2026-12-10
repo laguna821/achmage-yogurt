@@ -228,9 +228,29 @@ try {
   assert.equal(manifest.platform, process.platform)
   assert.equal(manifest.arch, process.arch)
   assert.equal(manifest.model.sha256, pins.model.sha256)
+  if (process.platform === 'win32') {
+    // Hosted runners also have a global VC runtime. Verify the files deployed beside the CLI.
+    const libraries = {
+      'msvcp140.dll': '0f885b509a685d2bbfa652fed26b5fb31d88fbdab0a978c641d1c7b8aa460aa9',
+      'vcruntime140.dll': 'd5e4d9a3e835fa679450145d6a7d94e36573a509317111904d9b3712c30d9066',
+      'vcruntime140_1.dll': '1f2d41c4aa5db0bc33ebf7b66d72943a817d7ce6cbe880502a9403823633093f',
+      'vcomp140.dll': '55aba23cdcd6484fbb06f4155b8ca75adfce7a881f10afd0c49457165e677164',
+    }
+    for (const [name, expected] of Object.entries(libraries)) {
+      assert.equal(manifest.variants.cpu.files[name], expected, 'packaged manifest: ' + name)
+      assert.equal(await sha(join(resources, 'nano', 'cpu', name)), expected, 'installed ' + name)
+    }
+    assert.equal(await sha(join(resources, 'nano', 'MICROSOFT-VC-RUNTIME-LICENSE.rtf')), '8099dc3cf9502c335da829e5c755948a12e3e6de490eb492a99deb673d883d8b')
+    report.visualCpp = manifest.visualCpp.version
+  }
   const portableNode = join(resources, 'tools', process.platform === 'win32' ? 'node.exe' : 'node')
   const toolsManifest = await loadJson(join(resources, 'tools/manifest.json'))
   assert.equal(await sha(portableNode), toolsManifest.records.find(row => row.name === 'node').sha256)
+  if (process.platform === 'darwin' && process.arch === 'arm64') {
+    const probe = join(resources, 'tools/ffprobe')
+    assert.equal(await sha(probe), 'bb2db6f5d8cef919da12fbf592119a987202a8c060a886f3cab091f9cab90b64')
+    assert.match(execFileSync(probe, ['-version'], { encoding: 'utf8' }), /^ffprobe version /)
+  }
   report.bundledNode = execFileSync(portableNode, ['--version'], { encoding: 'utf8' }).trim()
   assert.match(report.bundledNode, /^v24\./)
   report.sha256 = await sha(asset)

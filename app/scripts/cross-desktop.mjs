@@ -2,6 +2,7 @@
 // Capture helpers are byte-for-byte assets from the matching MIT upstream release.
 import {createHash} from 'node:crypto'
 import {prepareNano} from './prepare-nano.mjs'
+import {macArmFfprobe, runtimeToolAssets} from './runtime-tool-assets.mjs'
 import {execFileSync} from 'node:child_process'
 import {createRequire} from 'node:module'
 import {basename,dirname,join,resolve} from 'node:path'
@@ -41,17 +42,22 @@ const ff=await release('eugeneware/ffmpeg-static','b6.1.1'),gz=await asset(ff,`f
 writeFileSync(join(tools,'ffmpeg'+suffix),gunzipSync(readFileSync(gz)));if(!win)chmodSync(join(tools,'ffmpeg'),0o755)
 const license=join(res,'licenses/runtime-tools');mkdirSync(license,{recursive:true})
 for(const ext of ['LICENSE','README']){const name=`${platform}-${arch}.${ext}`;copyFileSync(await asset(ff,name),join(license,'ffmpeg-'+name))}
-tool(join(dirname(require.resolve('ffprobe-static/package.json')),'bin',platform,arch,'ffprobe'+suffix),'ffprobe')
+if (platform === 'darwin' && arch === 'arm64') {
+  tool(await download(macArmFfprobe.url, macArmFfprobe.name, macArmFfprobe.sha256), 'ffprobe')
+  records.push({name:'ffprobe', source:macArmFfprobe.url, sha256:macArmFfprobe.sha256})
+} else {
+  tool(join(dirname(require.resolve('ffprobe-static/package.json')),'bin',platform,arch,'ffprobe'+suffix),'ffprobe')
+}
 const nodes=await(await fetchOk('https://nodejs.org/dist/index.json')).json(),node=nodes.find(v=>v.version.startsWith('v24.'))
 const nodeName=`node-${node.version}-${platform==='win32'?'win':platform}-${arch}.${win?'zip':'tar.gz'}`,nodeBase=`https://nodejs.org/dist/${node.version}`
 const sums=await(await fetchOk(nodeBase+'/SHASUMS256.txt')).text(),nodeSha=sums.split('\n').find(l=>l.trim().endsWith('  '+nodeName))?.trim().split(/\s+/)[0]
 if(!nodeSha)throw new Error('Node checksum missing');const nodeArchive=await download(nodeBase+'/'+nodeName,nodeName,nodeSha)
 const nodeDir=join(stage,'node');mkdirSync(nodeDir,{recursive:true});if(win)run('unzip',['-q','-o',nodeArchive,'-d',nodeDir]);else run('tar',['-xzf',nodeArchive,'-C',nodeDir])
 const nodeRoot=join(nodeDir,nodeName.replace(/\.(zip|tar.gz)$/,''));tool(join(nodeRoot,win?'node.exe':'bin/node'),'node');copyFileSync(join(nodeRoot,'LICENSE'),join(license,'NODE-LICENSE'));records.push({name:'node',source:nodeBase+'/'+nodeName,sha256:nodeSha})
-const yt=await release('yt-dlp/yt-dlp');tool(await asset(yt,win?'yt-dlp.exe':'yt-dlp_macos'),'yt-dlp')
-const py=await release('astral-sh/python-build-standalone'),triple=win?'x86_64-pc-windows-msvc':'aarch64-apple-darwin'
-const pyName=py.assets.find(a=>a.name.startsWith('cpython-3.13.')&&a.name.includes(triple+'-install_only')&&a.name.endsWith('-install_only_stripped.tar.gz'))?.name
-run('tar',['-xzf',await asset(py,pyName),'-C',res])
+const {yt, python} = runtimeToolAssets(platform, arch)
+tool(await download(yt.url, yt.name, yt.sha256), 'yt-dlp')
+run('tar', ['-xzf', await download(python.url, python.name, python.sha256), '-C', res])
+for (const entry of [yt, python]) records.push({name:entry.name, source:entry.url, sha256:entry.sha256})
 // Install target wheels into target CPython; never copy Linux site-packages or
 // execute a Windows/Mac Python binary on the build host.
 const hostPython=process.env.PYTHON_FOR_BUILD||join(root,'resources/python/bin/python3')

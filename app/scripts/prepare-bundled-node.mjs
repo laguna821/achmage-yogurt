@@ -58,7 +58,9 @@ export async function prepareBundledNode(root) {
   const tar = win ? join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar'
   execFileSync(tar, ['-xf', local, '-C', staging, name + '/' + runtime, name + '/LICENSE'])
   const installed = join(tools, win ? 'node.exe' : 'node')
-  await copyFile(join(staging, name, runtime), installed)
+  const origin = join(staging, name, runtime)
+  const binaryHash = await fileHash(origin)
+  if (!await matches(installed, binaryHash)) await copyFile(origin, installed)
   if (!win) await chmod(installed, 0o755)
   await copyFile(join(staging, name, 'LICENSE'), join(licenses, 'NODE-LICENSE'))
   const actual = execFileSync(installed, ['--version'], { encoding: 'utf8' }).trim()

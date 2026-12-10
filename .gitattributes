@@ -1,3 +1,4 @@
 
 # Preserve byte-for-byte upstream runtime licenses and notices.
 app/resources/licenses/runtime-tools/* -whitespace
+app/scripts/microsoft-vc-runtime-license.rtf binary

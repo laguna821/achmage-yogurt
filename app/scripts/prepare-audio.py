@@ -30,6 +30,12 @@ if args.platform:
                 'win_amd64' if args.platform == 'win32' else 'macosx_14_0_arm64',
                 '--python-version', '313', '--implementation', 'cp', '--abi', 'cp313']
 subprocess.run(install + ['sherpa-onnx==' + manifest['sherpa'], 'numpy==' + manifest['numpy']], check=True)
+
+def verify_digest(name, blob, expected):
+    actual = hashlib.sha256(blob).hexdigest()
+    if actual != expected:
+        raise ValueError(f'{name}: expected SHA-256 {expected}, received {actual}')
+
 for a in manifest['assets']:
     target = root / a['file']
     if target.exists() and hashlib.sha256(target.read_bytes()).hexdigest() == a['sha256']:
@@ -37,10 +43,10 @@ for a in manifest['assets']:
     with urllib.request.urlopen(a['url'], timeout=120) as response:
         blob = response.read()
     if 'member' in a:
-        assert hashlib.sha256(blob).hexdigest() == a['archiveSha256'], 'Archive checksum mismatch'
+        verify_digest(a['url'], blob, a['archiveSha256'])
         with tarfile.open(fileobj=io.BytesIO(blob), mode='r:bz2') as archive:
             blob = archive.extractfile(a['member']).read()
-    assert hashlib.sha256(blob).hexdigest() == a['sha256'], 'Model checksum mismatch'
+    verify_digest(a['file'], blob, a['sha256'])
     target.with_suffix('.part').write_bytes(blob)
     target.with_suffix('.part').replace(target)
 print('CPU speech detection and speaker analysis prepared; Whisper unchanged.')

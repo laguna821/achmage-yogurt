@@ -1,6 +1,6 @@
 # CPU audio analysis runtime
 
-This bundle performs speech detection and speaker clustering locally. Whisper remains the ASR model.
+This bundle performs speech detection and speaker clustering alongside the selected transcription engine.
 
 - sherpa-onnx 2.0.3: https://github.com/k2-fsa/sherpa-onnx (Apache-2.0; see sherpa-onnx-LICENSE).
 - WeSpeaker ResNet34 embedding: https://github.com/wenet-e2e/wespeaker (Apache-2.0; see wespeaker-LICENSE).

@@ -55,6 +55,8 @@ site/CLAUDE.md
 
 # Prepared offline runtime binaries (build via prepare:tools)
 app/resources/tools/
+app/resources/licenses/runtime-tools/FFMPEG-BINARY-LICENSE
+app/resources/licenses/runtime-tools/FFMPEG-BUILD-README
 app/resources/python/
 app/resources/pdf/
 app/.tool-staging/

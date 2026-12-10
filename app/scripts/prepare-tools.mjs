@@ -1,12 +1,13 @@
 // Prepare offline runtimes for this build host. Never include credentials or a user profile.
 import {createHash} from 'node:crypto'
 import {prepareNano} from './prepare-nano.mjs'
-import {chmodSync,copyFileSync,cpSync,existsSync,mkdirSync,readFileSync,readdirSync,rmSync,writeFileSync} from 'node:fs'
+import {chmodSync,copyFileSync,cpSync,existsSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,renameSync,rmSync,writeFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {dirname,join,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {createRequire} from 'node:module'
 import { prepareBundledNode } from './prepare-bundled-node.mjs'
+import { macArmFfprobe, runtimeToolAssets } from './runtime-tool-assets.mjs'
 const require=createRequire(import.meta.url),root=resolve(dirname(fileURLToPath(import.meta.url)),'..'),tools=join(root,'resources/tools'),staging=join(root,'.tool-staging')
 mkdirSync(tools,{recursive:true});mkdirSync(staging,{recursive:true})
 const win=process.platform==='win32',suffix=win?'.exe':'',records=[]
@@ -31,24 +32,44 @@ if(process.argv.includes('--node-only')){
 const ff=require('ffmpeg-static')
 if(!existsSync(ff))run(process.execPath,[join(dirname(require.resolve('ffmpeg-static')),'install.js')])
 copy(ff,'ffmpeg','ffmpeg-static '+require('ffmpeg-static/package.json').version)
-copy(require('ffprobe-static').path,'ffprobe','ffprobe-static '+require('ffprobe-static/package.json').version)
+if (process.platform === 'darwin' && process.arch === 'arm64') {
+  const ffprobe = join(staging, macArmFfprobe.name)
+  await download(macArmFfprobe.url, ffprobe, macArmFfprobe.sha256)
+  copy(ffprobe, 'ffprobe', macArmFfprobe.url)
+} else {
+  copy(require('ffprobe-static').path,'ffprobe','ffprobe-static '+require('ffprobe-static/package.json').version)
+}
 records.push(nodeRecord)
-const yt=await(await get('https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest')).json()
-const ytName=win?'yt-dlp.exe':process.platform==='darwin'?'yt-dlp_macos':'yt-dlp_linux'
-const sums=await(await get(yt.assets.find(a=>a.name==='SHA2-256SUMS').browser_download_url)).text()
-const ytSha=sums.split('\n').find(l=>l.trim().endsWith(ytName))?.trim().split(/\s+/)[0]
-if(!ytSha)throw new Error('yt-dlp checksum not found')
-const ytFile=join(staging,ytName);await download(yt.assets.find(a=>a.name===ytName).browser_download_url,ytFile,ytSha);copy(ytFile,'yt-dlp','yt-dlp '+yt.tag_name)
+const { yt, python } = runtimeToolAssets(process.platform, process.arch)
+const ytFile = join(staging, yt.name)
+await download(yt.url, ytFile, yt.sha256)
+copy(ytFile, 'yt-dlp', yt.url)
 // The owner-authored transcript skill runs unchanged with a bundled CPython.
-const py=await(await get('https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest')).json()
-const triple=win?'x86_64-pc-windows-msvc':process.platform==='darwin'?(process.arch==='arm64'?'aarch64-apple-darwin':'x86_64-apple-darwin'):'x86_64-unknown-linux-gnu'
-const asset=py.assets.find(a=>a.name.startsWith('cpython-3.13.')&&a.name.includes(triple+'-install_only')&&a.name.endsWith('-install_only_stripped.tar.gz'))
-if(!asset)throw new Error('CPython build not found for '+triple)
-const pySha=asset.digest?.replace(/^sha256:/,'')
-if(!/^[a-f0-9]{64}$/.test(pySha||''))throw new Error('CPython release asset is missing a SHA256 digest')
-const archive=join(staging,asset.name);await download(asset.browser_download_url,archive,pySha)
-if(!existsSync(join(root,'resources/python',win?'python.exe':'bin/python3'))){run('tar',['-xzf',archive,'-C',join(root,'resources')])}
-records.push({name:'python',source:asset.browser_download_url,sha256:pySha})
+await download(python.url, join(staging, python.name), python.sha256)
+const pythonDir = join(root, 'resources/python')
+const pythonStamp = '.yogurt-archive-sha256'
+const executableName = win ? 'python.exe' : 'bin/python3'
+const stamp = join(pythonDir, pythonStamp)
+if (!existsSync(join(pythonDir, executableName)) || !existsSync(stamp) || readFileSync(stamp, 'utf8').trim() !== python.sha256) {
+  // Git Bash's GNU tar treats the drive letter in an absolute archive path as a remote host.
+  const tar = win ? join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar'
+  const temp = mkdtempSync(join(staging, 'python-'))
+  const fresh = join(temp, 'python'), previous = join(temp, 'previous')
+  try {
+    run(tar, ['-xzf', python.name, '-C', temp], { cwd: staging })
+    run(join(fresh, executableName), ['--version'])
+    writeFileSync(join(fresh, pythonStamp), python.sha256 + '\n')
+    if (existsSync(pythonDir)) renameSync(pythonDir, previous)
+    try { renameSync(fresh, pythonDir) }
+    catch (error) {
+      if (existsSync(previous)) renameSync(previous, pythonDir)
+      throw error
+    }
+  } finally {
+    if (existsSync(pythonDir) || !existsSync(previous)) rmSync(temp, { recursive: true, force: true })
+  }
+}
+records.push({name:'python',source:python.url,sha256:python.sha256})
 // Install the pinned CPU acoustic helper into this target's bundled runtime.
 const bundledPython=join(root,'resources/python',win?'python.exe':'bin/python3')
 run(bundledPython,[join(root,'scripts/prepare-audio.py'),'--python',bundledPython])
@@ -64,7 +85,7 @@ mkdirSync(join(root,'resources/pdf'),{recursive:true});copyFileSync(require.reso
 const license=join(root,'resources/licenses/runtime-tools');mkdirSync(license,{recursive:true})
 for(const name of ['ffmpeg-static','ffprobe-static','mammoth','mailparser','pdfjs-dist'])for(const file of ['LICENSE','LICENSE.txt','LICENSE.md']){const p=join(dirname(require.resolve(name+'/package.json')),file);if(existsSync(p))copyFileSync(p,join(license,name+'-'+file))}
 for(const [src,name]of [[ff+'.LICENSE','FFMPEG-BINARY-LICENSE'],[ff+'.README','FFMPEG-BUILD-README']])if(existsSync(src))copyFileSync(src,join(license,name))
-for(const [url,name]of [['https://raw.githubusercontent.com/openai/codex/rust-v0.171.0/LICENSE','CODEX-LICENSE'],['https://raw.githubusercontent.com/yt-dlp/yt-dlp/'+yt.tag_name+'/LICENSE','YT-DLP-LICENSE']])writeFileSync(join(license,name),await(await get(url)).text())
+for(const [url,name]of [['https://raw.githubusercontent.com/openai/codex/rust-v0.171.0/LICENSE','CODEX-LICENSE'],['https://raw.githubusercontent.com/yt-dlp/yt-dlp/'+yt.tag+'/LICENSE','YT-DLP-LICENSE']])writeFileSync(join(license,name),await(await get(url)).text())
 writeFileSync(join(license,'NOTICE.txt'),'Runtime notices: yt-dlp (Unlicense, bundled dependencies retain their licenses); Node.js (MIT and bundled notices); CPython standalone (Python license and bundled notices); Codex (Apache-2.0); FFmpeg binary licensing follows ffmpeg-static build (GPL components may apply). Source versions and SHA256 are in tools/manifest.json.\n')
 writeFileSync(join(tools,'manifest.json'),JSON.stringify({platform:process.platform,arch:process.arch,preparedAt:new Date().toISOString(),records},null,2)+'\n')
 await prepareNano(process.platform, process.arch, join(root, 'resources'), join(staging, 'nano'))
