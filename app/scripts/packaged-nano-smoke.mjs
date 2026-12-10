@@ -218,7 +218,8 @@ try {
   const { executable, resources } = await install()
   const bundled = JSON.parse(extractFile(join(resources, 'app.asar'), 'package.json'))
   assert.equal(bundled.version, source.version)
-  assert.ok(extractFile(join(resources, 'app.asar'), 'out/main/index.js').equals(await readFile(join(appDir, 'out/main/index.js'))),
+  const mainEntry = join('out', 'main', 'index.js')
+  assert.ok(extractFile(join(resources, 'app.asar'), mainEntry).equals(await readFile(join(appDir, mainEntry))),
     'installed app contains the compiled source being released')
   for (const script of ['analyze.py', 'speaker_cache.py']) {
     assert.equal(await sha(join(resources, 'audio', script)), await sha(join(appDir, 'resources', 'audio', script)), 'packaged ' + script)
